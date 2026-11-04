@@ -8,14 +8,14 @@ import { popularTitleLinks, popularTitlesSection, POPULAR_TITLES } from "../src/
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const REFRESHED_IDS = [1423191, 969681, 1101383, 1339713, 1248832, 1368337];
+const REFRESHED_IDS = [969681, 1058424, 1236045, 1248832, 1148365, 1400940];
 const REFRESHED_TITLES = [
-  "Resident Evil",
   "Spider-Man: Brand New Day",
-  "The End of Oak Street",
-  "Obsession",
+  "Hope",
+  "Animals",
   "Digger",
-  "The Odyssey",
+  "Matchbox the Movie",
+  "Clayface",
 ];
 
 describe("popular titles chrome", () => {
@@ -59,6 +59,6 @@ describe("popular titles chrome", () => {
 
   it("bumps the worker cache key with the title refresh", () => {
     const toml = readFileSync(join(__dirname, "../wrangler.toml"), "utf8");
-    assert.match(toml, /^CACHE_KEY_VERSION = "8"$/m);
+    assert.match(toml, /^CACHE_KEY_VERSION = "9"$/m);
   });
 });

@@ -25,7 +25,7 @@ export function ProPlanTermsConditionsPage() {
             1. Lifetime Access
           </h2>
           <p className="text-base sm:text-lg text-gray-300 leading-relaxed">
-            The Pro plan is a one-time purchase that provides lifetime access to Pro features for as long as the platform remains available. &ldquo;Lifetime&rdquo; refers to the lifetime of the service, not the individual user.
+            Pro is a one-time purchase. You keep Pro features for as long as Flash Movies is available. &ldquo;Lifetime&rdquo; means the life of the service, not your personal lifetime.
           </p>
         </section>
 
@@ -88,10 +88,10 @@ export function ProPlanTermsConditionsPage() {
 
         <section className="mb-8">
           <h2 className="text-xl sm:text-2xl font-semibold mb-4 text-white">
-            5. No Refund Policy
+            5. Refunds
           </h2>
           <p className="text-base sm:text-lg text-gray-300 leading-relaxed">
-            All purchases are final and non-refundable, including one-time payments, unless otherwise required by applicable law.
+            We don&rsquo;t offer refunds. The one-time Pro payment is final, except where the law says we have to refund it.
           </p>
         </section>
 
