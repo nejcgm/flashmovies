@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   FIRST_TOUCH_STORAGE_KEY,
+  GA_ACTIVITY_THROTTLE_MS,
   GA_SESSION_IDLE_MS,
   buildLandingParams,
   describeExternalReferrer,
@@ -10,6 +11,7 @@ import {
   isHeadlessAnalyticsClient,
   isNonExternalReferrerHost,
   loadOrCreateFirstTouch,
+  sessionActivityEffect,
   shouldRenewGaSession,
   type FirstTouchStorage,
 } from "./gaAttribution.ts";
@@ -154,6 +156,30 @@ describe("session idle", () => {
     assert.equal(shouldRenewGaSession(last + GA_SESSION_IDLE_MS + 1, last), true);
     assert.equal(shouldRenewGaSession(Date.now(), 0), false);
     assert.equal(GA_SESSION_IDLE_MS, 29 * 60 * 1000);
+  });
+
+  it("refreshes an active session and throttles keep-alives, but still renews after idle", () => {
+    const start = 1_000_000;
+    let lastHit = start;
+    let lastCheck = 0;
+    for (let step = 1; step <= 4; step += 1) {
+      const now = start + step * 10 * 60 * 1000;
+      assert.equal(sessionActivityEffect(now, lastHit, lastCheck), "refresh");
+      lastHit = now;
+      lastCheck = now;
+      assert.equal(
+        sessionActivityEffect(now + 1_000, lastHit, lastCheck),
+        "ignore",
+      );
+    }
+    const afterHalfHour = lastHit + 31 * 60 * 1000;
+    assert.equal(sessionActivityEffect(afterHalfHour, lastHit, lastCheck), "renew");
+    assert.equal(
+      sessionActivityEffect(lastHit + GA_SESSION_IDLE_MS, lastHit, 0),
+      "refresh",
+    );
+    assert.equal(GA_ACTIVITY_THROTTLE_MS, 10_000);
+    assert.equal(sessionActivityEffect(start, 0, 0), "ignore");
   });
 });
 

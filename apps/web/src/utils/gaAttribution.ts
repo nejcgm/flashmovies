@@ -6,6 +6,11 @@
 /** GA's default session timeout is 30 minutes. Renew strictly after this. */
 export const GA_SESSION_IDLE_MS = 29 * 60 * 1000;
 
+/** Keep-alive checks on scroll and similar events run at most this often. */
+export const GA_ACTIVITY_THROTTLE_MS = 10_000;
+
+export type SessionActivityEffect = "renew" | "refresh" | "ignore";
+
 export const FIRST_TOUCH_STORAGE_KEY = "fm_first_touch";
 
 const HEADLESS_UA = /HeadlessChrome|Prerender|Lighthouse/i;
@@ -140,6 +145,24 @@ export function shouldRenewGaSession(
 ): boolean {
   if (!lastHit || lastHit <= 0) return false;
   return now - lastHit > idleMs;
+}
+
+/**
+ * Activity keeps a live session alive. It sends a page_view only after the
+ * gap since the last hit or keep-alive is past the idle limit. Keep-alives
+ * are throttled; an already-expired session is not.
+ */
+export function sessionActivityEffect(
+  now: number,
+  lastHit: number,
+  lastCheck: number,
+  idleMs: number = GA_SESSION_IDLE_MS,
+  throttleMs: number = GA_ACTIVITY_THROTTLE_MS,
+): SessionActivityEffect {
+  if (shouldRenewGaSession(now, lastHit, idleMs)) return "renew";
+  if (!lastHit || lastHit <= 0) return "ignore";
+  if (lastCheck > 0 && now - lastCheck < throttleMs) return "ignore";
+  return "refresh";
 }
 
 function isFirstTouch(value: unknown): value is FirstTouch {

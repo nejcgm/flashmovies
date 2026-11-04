@@ -8,6 +8,7 @@ import {
   NOT_FOUND_PAGE_TITLE,
   TERMS_PAGE_TITLE,
   createPageViewModel,
+  clearActivityThrottleForTests,
   dispatchPageView,
   fallbackPageTitle,
   noteGaHit,
@@ -654,6 +655,206 @@ describe("dispatchPageView", () => {
     );
     assert.equal(sets.length, 1);
     assert.equal(touch.first_referrer_host, "www.google.com");
+  });
+
+  it("does not send an extra page_view while the user stays active past 30 minutes", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener(type: string, fn: () => void) {
+        const list = windowListeners.get(type) || [];
+        list.push(fn);
+        windowListeners.set(type, list);
+      },
+    } as unknown as Window;
+    target.document = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    const act = () => windowListeners.get("pointerdown")?.[0]?.();
+    for (let step = 0; step < 4; step += 1) {
+      noteGaHit(Date.now() - 10 * 60 * 1000);
+      clearActivityThrottleForTests();
+      act();
+      assert.equal(pageViews().length, 1);
+    }
+    for (let burst = 0; burst < 5; burst += 1) act();
+    assert.equal(pageViews().length, 1);
+  });
+
+  it("sends exactly one page_view when activity resumes after more than 29 minutes idle", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/full-movie", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener(type: string, fn: () => void) {
+        const list = windowListeners.get(type) || [];
+        list.push(fn);
+        windowListeners.set(type, list);
+      },
+    } as unknown as Window;
+    target.document = {
+      title: "Watch — Flash Movies",
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      {
+        page_title: "Watch — Flash Movies",
+        page_location: "https://flashmovies.xyz/full-movie",
+      },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    windowListeners.get("scroll")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    windowListeners.get("scroll")?.[0]?.();
+    windowListeners.get("pointerdown")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+  });
+
+  it("sends one page_view when a hidden tab becomes visible after more than 29 minutes", () => {
+    const queued: unknown[] = [];
+    const documentListeners = new Map<string, Array<() => void>>();
+    let visibilityState = "hidden";
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/full-movie", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    const documentMock = {
+      title: "Watch — Flash Movies",
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener(type: string, fn: () => void) {
+        const list = documentListeners.get(type) || [];
+        list.push(fn);
+        documentListeners.set(type, list);
+      },
+    };
+    Object.defineProperty(documentMock, "visibilityState", {
+      get() {
+        return visibilityState;
+      },
+    });
+    target.document = documentMock as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      {
+        page_title: "Watch — Flash Movies",
+        page_location: "https://flashmovies.xyz/full-movie",
+      },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 1);
+    visibilityState = "visible";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+  });
+
+  it("counts automatic GA events as hits and still renews after a real idle gap", () => {
+    const queued: unknown[] = [];
+    const documentListeners = new Map<string, Array<() => void>>();
+    let visibilityState = "visible";
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    const documentMock = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener(type: string, fn: () => void) {
+        const list = documentListeners.get(type) || [];
+        list.push(fn);
+        documentListeners.set(type, list);
+      },
+    };
+    Object.defineProperty(documentMock, "visibilityState", {
+      get() {
+        return visibilityState;
+      },
+    });
+    target.document = documentMock as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+      "G-TEST",
+    );
+    suppressAutomaticHistoryPageViews(queued as unknown as Pushable);
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+
+    for (const eventName of ["user_engagement", "scroll"]) {
+      noteGaHit(Date.now() - 10 * 60 * 1000);
+      queued.push({ event: eventName });
+      assert.equal(pageViews().length, 1);
+    }
+
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    queued.push({ event: "user_engagement" });
+    assert.equal(pageViews().length, 2);
+
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    queued.push({ event: "gtm.historyChange-v2" });
+    assert.equal(pageViews().length, 2);
+    visibilityState = "hidden";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    visibilityState = "visible";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 3);
   });
 });
 
