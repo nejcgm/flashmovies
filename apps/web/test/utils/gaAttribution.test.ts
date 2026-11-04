@@ -14,7 +14,7 @@ import {
   sessionActivityEffect,
   shouldRenewGaSession,
   type FirstTouchStorage,
-} from "./gaAttribution.ts";
+} from "../../src/utils/gaAttribution.ts";
 
 function memoryStorage(initial: Record<string, string> = {}): FirstTouchStorage & {
   data: Record<string, string>;

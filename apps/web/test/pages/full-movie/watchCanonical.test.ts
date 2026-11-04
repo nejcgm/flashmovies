@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalWatchUrl } from "./watchCanonical.ts";
+import { canonicalWatchUrl } from "../../../src/pages/full-movie/watchCanonical.ts";
 
 describe("canonicalWatchUrl", () => {
   it("builds origin plus a slash-free path without tracking params", () => {

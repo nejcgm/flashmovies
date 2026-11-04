@@ -4,7 +4,7 @@ import {
   nextBrowserUrl,
   normalizeInitialBrowserPath,
   stripTrailingSlashPath,
-} from "./urlPath.ts";
+} from "../../src/utils/urlPath.ts";
 
 describe("stripTrailingSlashPath", () => {
   it("leaves root alone and strips other trailing slashes", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FIRST_TOUCH_STORAGE_KEY } from "./gaAttribution.ts";
+import { FIRST_TOUCH_STORAGE_KEY } from "../../src/utils/gaAttribution.ts";
 import {
   ASYNC_TITLE_WAIT_MS,
   FAQ_PAGE_TITLE,
@@ -26,7 +26,7 @@ import {
   toPageLocation,
   withActivePageParams,
   type Pushable,
-} from "./gaPageView.ts";
+} from "../../src/utils/gaPageView.ts";
 
 const ORIGIN = "https://flashmovies.xyz";
 
