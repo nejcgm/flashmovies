@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { register } from '../../client/auth';
+import { trackSignUp } from '../../utils/analytics';
 import { csTagPage } from '../../SEO';
 import { useUser } from '../../context/UserContext';
 import { AuthFormLayout, FormButton, FormDivider, FormError, FormInput, FormLink } from "../../components/forms";
@@ -68,6 +69,7 @@ export function RegisterPage() {
         password: formData.password,
         displayName: formData.displayName || undefined,
       });
+      trackSignUp('email');
       await refreshUser();
       navigate(redirect || '/');
     } catch (err: unknown) {
