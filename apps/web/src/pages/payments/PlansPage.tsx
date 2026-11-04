@@ -7,7 +7,14 @@ import {
   PRO_COMPARE_AT,
   PRO_PRICE,
 } from "../../config/proCheckoutPaths";
-import { trackBeginCheckout, trackPlansAuthIntent } from "../../utils/analytics";
+import {
+  checkoutErrorDetails,
+  trackBeginCheckout,
+  trackCheckoutError,
+  trackPlansAuthIntent,
+  trackPurchase,
+  trackViewItem,
+} from "../../utils/analytics";
 import { csTagPage } from "../../SEO";
 import { PageHeader } from "../../components/common";
 import { PaymentStatus, PlanCard, StripeBuyButton } from "../../components/payments";
@@ -18,7 +25,10 @@ import { createCheckoutSession } from "../../client/payments";
 import { useUser } from "../../context/UserContext";
 
 export function PlansPage() {
-  useEffect(() => { csTagPage('Pricing - Plans'); }, []);
+  useEffect(() => {
+    csTagPage("Pricing - Plans");
+    trackViewItem();
+  }, []);
   const { refreshUser } = useUser();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -49,9 +59,15 @@ export function PlansPage() {
               origin === "register" ? "after_register" : "after_login";
             setSearchParams({}, { replace: true });
             trackBeginCheckout("pro_lifetime", checkoutSource);
-            const { url } = await createCheckoutSession("pro_lifetime");
-            window.location.href = url;
-            return;
+            try {
+              const { url } = await createCheckoutSession("pro_lifetime");
+              window.location.href = url;
+              return;
+            } catch (err) {
+              console.error("Failed to get subscription status:", err);
+              const { error_code, error_message } = checkoutErrorDetails(err);
+              trackCheckoutError(error_code, error_message);
+            }
           }
         } catch (err) {
           console.error("Failed to get subscription status:", err);
@@ -75,25 +91,34 @@ export function PlansPage() {
       });
       setIsPro(true);
       refreshUser();
+      if (sessionId) {
+        trackPurchase(sessionId);
+      }
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams, refreshUser]);
 
   const lifetimeFeatures = [
-    { text: "Watch ad-free forever", included: true, emphasized: true },
-    { text: "Premium streaming servers (ad-free, best quality)", included: true },
-    { text: "Full access to all premium features", included: true },
-    { text: "One-time payment — not a subscription", included: true },
-    { text: "Early access to new features", included: true },
+    { text: "No site ads, pop-ups, or ad redirects", included: true, emphasized: true },
+    { text: "Premium streaming servers", included: true },
+    { text: "Full reviews on movie and TV pages", included: true },
+    { text: "Save titles to your watchlist", included: true },
+    { text: "Today's trending movies and shows", included: true },
+    {
+      text: `One-time $${PRO_PRICE.toFixed(2)} payment — not a subscription`,
+      included: true,
+    },
   ];
 
   const freeFeatures = [
-    { text: "Access to all content", included: true },
-    { text: "HD streaming", included: true },
-    { text: "Ad-supported viewing", included: true },
-    { text: "Full access to all premium features", included: false },
-    { text: "No ads", included: false },
-    { text: "Access to premium streaming servers", included: false },
+    { text: "Movies and TV on standard servers", included: true },
+    { text: "Ad-supported browsing, with pop-ups and redirects", included: true },
+    { text: "Short review previews", included: true },
+    { text: "No site ads, pop-ups, or ad redirects", included: false },
+    { text: "Premium servers", included: false },
+    { text: "Full reviews", included: false },
+    { text: "Watchlist", included: false },
+    { text: "Today's trending list", included: false },
   ];
 
   if (loading) {
@@ -109,7 +134,7 @@ export function PlansPage() {
       <div className="max-w-5xl mx-auto">
         <PageHeader
           title="Choose Your Plan"
-          subtitle={`Watch ad-free forever — $${PRO_PRICE.toFixed(2)} one-time. Premium servers & full reviews included.`}
+          subtitle={`One-time $${PRO_PRICE.toFixed(2)}. No site ads or pop-ups, premium servers, and full reviews.`}
         />
 
         {paymentStatus && (
@@ -147,7 +172,7 @@ export function PlansPage() {
               name="Pro"
               price={PRO_PRICE}
               compareAtPrice={PRO_COMPARE_AT}
-              description="Watch ad-free forever"
+              description="Premium servers, full reviews, and no site ads"
               features={lifetimeFeatures}
               isLifetime
               highlighted={!isPro}
@@ -181,7 +206,12 @@ export function PlansPage() {
                   )}
                 </div>
               ) : isLoggedIn ? (
-                <StripeBuyButton className="w-full"/>
+                <div className="space-y-3">
+                  <StripeBuyButton className="w-full"/>
+                  <p className="text-center text-gray-500 text-sm">
+                    One-time payment, no subscription, nothing to cancel.
+                  </p>
+                </div>
               ) : (
                 <div className="space-y-3">
                   <Link
@@ -192,6 +222,9 @@ export function PlansPage() {
                   >
                     Get Pro — ${PRO_PRICE.toFixed(2)} lifetime
                   </Link>
+                  <p className="text-center text-gray-500 text-sm">
+                    One-time payment, no subscription, nothing to cancel.
+                  </p>
                   <p className="text-center text-gray-500 text-sm">
                     Create a free account — checkout takes about 30 seconds.
                   </p>
@@ -214,8 +247,8 @@ export function PlansPage() {
         <div className="mt-12 text-center space-y-3">
           {!isPro && (
             <p className="text-gray-400 text-sm">
-              One-time payment, not a subscription. Pay exactly $
-              {PRO_PRICE.toFixed(2)} at Stripe checkout.
+              You&apos;ll pay exactly ${PRO_PRICE.toFixed(2)} once at Stripe
+              checkout — no renewal and nothing to cancel.
             </p>
           )}
           <p className="text-gray-500 text-sm">
