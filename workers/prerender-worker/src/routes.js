@@ -130,6 +130,24 @@ export function trailingSlashSitemapRedirect(url, siteOrigin) {
 }
 
 /**
+ * Old in-app links used `/movie-info/` and `/full-movie/`. 301 those
+ * (and repeated trailing slashes) to the slash-free path. The query string
+ * is preserved as-is, including order. Case is preserved; only the slashes
+ * are removed.
+ *
+ * @param {URL} url
+ * @param {string} siteOrigin
+ * @returns {string | null} absolute Location, or null when the path is already clean
+ */
+export function trailingSlashMovieRedirect(url, siteOrigin) {
+  const origin = String(siteOrigin || "").replace(/\/+$/, "");
+  const path = String(url.pathname || "");
+  if (!/^\/(movie-info|full-movie)\/+$/i.test(path)) return null;
+  const page = path.replace(/^\/+/, "").replace(/\/+$/, "");
+  return `${origin}/${page}${url.search || ""}`;
+}
+
+/**
  * Static files and sitemaps must never be replaced with crawler HTML.
  * @param {URL} url
  */

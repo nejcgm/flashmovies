@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PRO_PRICE } from "../config/proCheckoutPaths.ts";
+import { PRO_PRICE } from "../../src/config/proCheckoutPaths.ts";
 import {
   PRO_LIFETIME_ITEM,
   checkoutErrorDetails,
@@ -12,7 +12,7 @@ import {
   trackSignUp,
   trackViewItem,
   type PurchaseStorage,
-} from "./analytics.ts";
+} from "../../src/utils/analytics.ts";
 
 const EXPECTED_ITEM = {
   item_id: "pro_lifetime",

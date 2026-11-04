@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { FIRST_TOUCH_STORAGE_KEY } from "../../src/utils/gaAttribution.ts";
 import {
   ASYNC_TITLE_WAIT_MS,
   FAQ_PAGE_TITLE,
@@ -7,8 +8,11 @@ import {
   NOT_FOUND_PAGE_TITLE,
   TERMS_PAGE_TITLE,
   createPageViewModel,
+  clearActivityThrottleForTests,
   dispatchPageView,
   fallbackPageTitle,
+  noteGaHit,
+  resetGaRuntimeForTests,
   gtagWillRunCommand,
   historyChangeEventName,
   isAsyncTitleRoute,
@@ -22,7 +26,7 @@ import {
   toPageLocation,
   withActivePageParams,
   type Pushable,
-} from "./gaPageView.ts";
+} from "../../src/utils/gaPageView.ts";
 
 const ORIGIN = "https://flashmovies.xyz";
 
@@ -46,6 +50,19 @@ describe("toPageLocation", () => {
 
   it("omits a question mark when there is no query", () => {
     assert.equal(toPageLocation(`${ORIGIN}/`, "/", ""), "https://flashmovies.xyz/");
+  });
+
+  it("strips a trailing slash from the path and keeps the query string", () => {
+    assert.equal(
+      toPageLocation(ORIGIN, "/movie-info/", "?type=movie&id=550&utm_source=ig"),
+      "https://flashmovies.xyz/movie-info?type=movie&id=550&utm_source=ig",
+    );
+    assert.equal(
+      toPageLocation(ORIGIN, "/FULL-MOVIE///", "?type=tv&id=1396"),
+      "https://flashmovies.xyz/FULL-MOVIE?type=tv&id=1396",
+    );
+    assert.equal(toPageLocation(ORIGIN, "/", "?q=1"), "https://flashmovies.xyz/?q=1");
+    assert.equal(toPageLocation(ORIGIN, "///", ""), "https://flashmovies.xyz/");
   });
 });
 
@@ -218,7 +235,7 @@ describe("createPageViewModel", () => {
     );
   });
 
-  it("keeps the real URL on a slashed detail path and does not send a second hit", () => {
+  it("strips the trailing slash on a detail path and does not send a second hit", () => {
     const model = createPageViewModel(ORIGIN);
     assert.deepEqual(
       model.onRoute("/Movie-Info/", "?type=movie&id=550", HOME_PAGE_TITLE),
@@ -231,7 +248,7 @@ describe("createPageViewModel", () => {
     );
     assert.equal(
       settled?.page_location,
-      "https://flashmovies.xyz/Movie-Info/?type=movie&id=550",
+      "https://flashmovies.xyz/Movie-Info?type=movie&id=550",
     );
     assert.equal(
       settled?.page_title,
@@ -275,7 +292,7 @@ describe("createPageViewModel", () => {
     assert.equal(flushed?.page_title, "Watch — Flash Movies");
     assert.equal(
       flushed?.page_location,
-      "https://flashmovies.xyz/full-movie/?type=tv&id=1396",
+      "https://flashmovies.xyz/full-movie?type=tv&id=1396",
     );
     assert.equal(model.flush(), null);
     assert.equal(
@@ -321,7 +338,7 @@ describe("createPageViewModel", () => {
       hit?.page_title,
       "Fight Club (1999) — Watch Free Online | Flash Movies",
     );
-    assert.equal(hit?.page_location, "https://flashmovies.xyz/movie-info/?type=movie&id=550");
+    assert.equal(hit?.page_location, "https://flashmovies.xyz/movie-info?type=movie&id=550");
     assert.equal(model.flush(), null);
   });
 
@@ -378,16 +395,20 @@ describe("dispatchPageView", () => {
     };
     target.window = {
       dataLayer: queued,
-      location: { origin: ORIGIN },
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
       addEventListener() {},
     } as unknown as Window;
     target.document = {
       title: "",
+      referrer: "",
       createElement() {
         return { addEventListener() {} };
       },
       head: { appendChild() {} },
+      addEventListener() {},
     } as unknown as Document;
+    resetGaRuntimeForTests();
 
     dispatchPageView(
       {
@@ -398,7 +419,7 @@ describe("dispatchPageView", () => {
     );
 
     const commands = queued.filter(gtagWillRunCommand) as unknown[][];
-    assert.equal(commands.length, 3);
+    assert.equal(commands.length, 4);
     for (const command of commands) {
       assert.equal(Array.isArray(command), false);
       assert.equal(
@@ -408,16 +429,26 @@ describe("dispatchPageView", () => {
     }
     assert.deepEqual(
       commands.map((command) => command[0]),
-      ["js", "config", "event"],
+      ["js", "config", "set", "event"],
     );
     assert.equal(
       (commands[1][2] as { send_page_view?: boolean }).send_page_view,
       false,
     );
-    assert.equal(commands[2][1], "page_view");
+    assert.equal(commands[2][1], "user_properties");
     assert.deepEqual(commands[2][2], {
+      first_referrer_host: "",
+      first_landing_path: "/",
+    });
+    assert.equal(commands[3][1], "page_view");
+    assert.deepEqual(commands[3][2], {
       page_title: HOME_PAGE_TITLE,
       page_location: "https://flashmovies.xyz/",
+      raw_referrer: "",
+      referrer_host: "",
+      landing_path: "/",
+      in_app_browser: "none",
+      utm_present: false,
     });
     assert.equal(target.document.title, HOME_PAGE_TITLE);
 
@@ -426,14 +457,404 @@ describe("dispatchPageView", () => {
     assert.equal(typeof gtag, "function");
     gtag?.("event", "affiliate_click", { link_url: "https://example.test/a" });
     const after = queued.filter(gtagWillRunCommand) as unknown[][];
-    assert.equal(after.length, 4);
-    assert.equal(Array.isArray(after[3]), false);
-    assert.equal(after[3][1], "affiliate_click");
-    assert.deepEqual(after[3][2], {
+    assert.equal(after.length, 5);
+    assert.equal(Array.isArray(after[4]), false);
+    assert.equal(after[4][1], "affiliate_click");
+    assert.deepEqual(after[4][2], {
       link_url: "https://example.test/a",
       page_title: HOME_PAGE_TITLE,
       page_location: "https://flashmovies.xyz/",
     });
+
+    dispatchPageView(
+      {
+        page_title: "My Watchlist - Flash Movies",
+        page_location: "https://flashmovies.xyz/watchlist",
+      },
+      "G-TEST",
+    );
+    const later = queued.filter(gtagWillRunCommand) as unknown[][];
+    const secondView = later.filter((command) => command[1] === "page_view")[1];
+    assert.ok(secondView);
+    assert.deepEqual(secondView[2], {
+      page_title: "My Watchlist - Flash Movies",
+      page_location: "https://flashmovies.xyz/watchlist",
+    });
+    assert.equal(
+      later.filter((command) => command[1] === "user_properties").length,
+      1,
+    );
+  });
+
+  it("does not load or send GA for headless clients", () => {
+    const queued: unknown[] = [];
+    let scripts = 0;
+    const target = globalThis as typeof globalThis & {
+      window: Window;
+      document: Document;
+    };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: {
+        webdriver: true,
+        userAgent: "Mozilla/5.0 Chrome/120.0.0.0",
+      },
+      addEventListener() {},
+    } as unknown as Window;
+    target.document = {
+      title: "",
+      referrer: "https://www.google.com/",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: {
+        appendChild() {
+          scripts += 1;
+        },
+      },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+
+    dispatchPageView(
+      {
+        page_title: HOME_PAGE_TITLE,
+        page_location: "https://flashmovies.xyz/",
+      },
+      "G-TEST",
+    );
+    assert.equal(queued.length, 0);
+    assert.equal(scripts, 0);
+
+    (target.window as Window & { navigator: { webdriver: boolean; userAgent: string } }).navigator = {
+      webdriver: false,
+      userAgent: "Mozilla/5.0 HeadlessChrome/120.0.0.0",
+    };
+    dispatchPageView(
+      {
+        page_title: HOME_PAGE_TITLE,
+        page_location: "https://flashmovies.xyz/",
+      },
+      "G-TEST",
+    );
+    assert.equal(queued.length, 0);
+    assert.equal(scripts, 0);
+  });
+
+  it("re-sends page_view after more than 29 minutes idle, and not before", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const documentListeners = new Map<string, Array<() => void>>();
+    let visibilityState = "visible";
+    const stored: Record<string, string> = {};
+    const target = globalThis as typeof globalThis & {
+      window: Window;
+      document: Document;
+    };
+    target.window = {
+      dataLayer: queued,
+      location: {
+        origin: ORIGIN,
+        pathname: "/full-movie/",
+        search: "?type=movie&id=550&utm_source=ig",
+      },
+      navigator: {
+        webdriver: false,
+        userAgent: "Mozilla/5.0 (iPhone) Instagram 300.0.0",
+      },
+      localStorage: {
+        getItem(key: string) {
+          return Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : null;
+        },
+        setItem(key: string, value: string) {
+          stored[key] = value;
+        },
+      },
+      addEventListener(type: string, fn: () => void) {
+        const list = windowListeners.get(type) || [];
+        list.push(fn);
+        windowListeners.set(type, list);
+      },
+    } as unknown as Window;
+    const documentMock = {
+      title: "Watch Fight Club Free Online — Flash Movies",
+      referrer: "https://www.google.com/search?q=fight+club",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener(type: string, fn: () => void) {
+        const list = documentListeners.get(type) || [];
+        list.push(fn);
+        documentListeners.set(type, list);
+      },
+    };
+    Object.defineProperty(documentMock, "visibilityState", {
+      get() {
+        return visibilityState;
+      },
+    });
+    target.document = documentMock as unknown as Document;
+    resetGaRuntimeForTests();
+
+    dispatchPageView(
+      {
+        page_title: "Watch Fight Club Free Online — Flash Movies",
+        page_location: "https://flashmovies.xyz/full-movie?type=movie&id=550&utm_source=ig",
+      },
+      "G-TEST",
+    );
+
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    assert.equal(pageViews().length, 1);
+    assert.deepEqual(pageViews()[0][2], {
+      page_title: "Watch Fight Club Free Online — Flash Movies",
+      page_location: "https://flashmovies.xyz/full-movie?type=movie&id=550&utm_source=ig",
+      raw_referrer: "https://www.google.com/search",
+      referrer_host: "www.google.com",
+      landing_path: "/full-movie",
+      in_app_browser: "instagram",
+      utm_present: true,
+    });
+    const touch = JSON.parse(stored[FIRST_TOUCH_STORAGE_KEY]) as {
+      first_referrer_host: string;
+      first_landing_path: string;
+      first_seen: string;
+    };
+    assert.equal(touch.first_referrer_host, "www.google.com");
+    assert.equal(touch.first_landing_path, "/full-movie");
+    assert.match(touch.first_seen, /^\d{4}-\d{2}-\d{2}$/);
+
+    windowListeners.get("pointerdown")?.[0]?.();
+    assert.equal(pageViews().length, 1);
+
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    visibilityState = "hidden";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 1);
+
+    visibilityState = "visible";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    const renewed = pageViews()[1][2] as { raw_referrer: string; landing_path: string };
+    assert.equal(renewed.raw_referrer, "https://www.google.com/search");
+    assert.equal(renewed.landing_path, "/full-movie");
+
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    windowListeners.get("keydown")?.[0]?.();
+    assert.equal(pageViews().length, 3);
+    windowListeners.get("keydown")?.[0]?.();
+    assert.equal(pageViews().length, 3);
+
+    const sets = (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+      (command) => command[1] === "user_properties",
+    );
+    assert.equal(sets.length, 1);
+    assert.equal(touch.first_referrer_host, "www.google.com");
+  });
+
+  it("does not send an extra page_view while the user stays active past 30 minutes", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener(type: string, fn: () => void) {
+        const list = windowListeners.get(type) || [];
+        list.push(fn);
+        windowListeners.set(type, list);
+      },
+    } as unknown as Window;
+    target.document = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    const act = () => windowListeners.get("pointerdown")?.[0]?.();
+    for (let step = 0; step < 4; step += 1) {
+      noteGaHit(Date.now() - 10 * 60 * 1000);
+      clearActivityThrottleForTests();
+      act();
+      assert.equal(pageViews().length, 1);
+    }
+    for (let burst = 0; burst < 5; burst += 1) act();
+    assert.equal(pageViews().length, 1);
+  });
+
+  it("sends exactly one page_view when activity resumes after more than 29 minutes idle", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/full-movie", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener(type: string, fn: () => void) {
+        const list = windowListeners.get(type) || [];
+        list.push(fn);
+        windowListeners.set(type, list);
+      },
+    } as unknown as Window;
+    target.document = {
+      title: "Watch — Flash Movies",
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      {
+        page_title: "Watch — Flash Movies",
+        page_location: "https://flashmovies.xyz/full-movie",
+      },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    windowListeners.get("scroll")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    windowListeners.get("scroll")?.[0]?.();
+    windowListeners.get("pointerdown")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+  });
+
+  it("sends one page_view when a hidden tab becomes visible after more than 29 minutes", () => {
+    const queued: unknown[] = [];
+    const documentListeners = new Map<string, Array<() => void>>();
+    let visibilityState = "hidden";
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/full-movie", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    const documentMock = {
+      title: "Watch — Flash Movies",
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener(type: string, fn: () => void) {
+        const list = documentListeners.get(type) || [];
+        list.push(fn);
+        documentListeners.set(type, list);
+      },
+    };
+    Object.defineProperty(documentMock, "visibilityState", {
+      get() {
+        return visibilityState;
+      },
+    });
+    target.document = documentMock as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      {
+        page_title: "Watch — Flash Movies",
+        page_location: "https://flashmovies.xyz/full-movie",
+      },
+      "G-TEST",
+    );
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 1);
+    visibilityState = "visible";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+  });
+
+  it("counts automatic GA events as hits and still renews after a real idle gap", () => {
+    const queued: unknown[] = [];
+    const documentListeners = new Map<string, Array<() => void>>();
+    let visibilityState = "visible";
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    const documentMock = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener(type: string, fn: () => void) {
+        const list = documentListeners.get(type) || [];
+        list.push(fn);
+        documentListeners.set(type, list);
+      },
+    };
+    Object.defineProperty(documentMock, "visibilityState", {
+      get() {
+        return visibilityState;
+      },
+    });
+    target.document = documentMock as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+      "G-TEST",
+    );
+    suppressAutomaticHistoryPageViews(queued as unknown as Pushable);
+    const pageViews = () =>
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+        (command) => command[1] === "page_view",
+      );
+
+    for (const eventName of ["user_engagement", "scroll"]) {
+      noteGaHit(Date.now() - 10 * 60 * 1000);
+      queued.push({ event: eventName });
+      assert.equal(pageViews().length, 1);
+    }
+
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    queued.push({ event: "user_engagement" });
+    assert.equal(pageViews().length, 2);
+
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    queued.push({ event: "gtm.historyChange-v2" });
+    assert.equal(pageViews().length, 2);
+    visibilityState = "hidden";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 2);
+    visibilityState = "visible";
+    documentListeners.get("visibilitychange")?.[0]?.();
+    assert.equal(pageViews().length, 3);
   });
 });
 

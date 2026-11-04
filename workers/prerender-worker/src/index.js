@@ -16,6 +16,7 @@ import {
   isIndexNowKeyPath,
   parseRoute,
   shouldBypass,
+  trailingSlashMovieRedirect,
   trailingSlashSitemapRedirect,
 } from "./routes.js";
 import { fetchGuardedAsset, isAssetPath } from "./assets.js";
@@ -323,6 +324,10 @@ async function routeRequest(request, env, ctx, deps = {}) {
   const sitemapSlashLocation = trailingSlashSitemapRedirect(url, siteOrigin(env));
   if (sitemapSlashLocation) {
     return Response.redirect(sitemapSlashLocation, 301);
+  }
+  const movieSlashLocation = trailingSlashMovieRedirect(url, siteOrigin(env));
+  if (movieSlashLocation) {
+    return Response.redirect(movieSlashLocation, 301);
   }
 
   if (hasPrerenderLoopHeader(request)) {

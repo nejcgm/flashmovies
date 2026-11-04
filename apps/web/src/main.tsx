@@ -9,6 +9,7 @@ import { WatchlistProvider } from './context/WatchlistContext';
 import { ProUpsellProvider } from './context/ProUpsellContext';
 import { HelmetProvider } from 'react-helmet-async';
 import { AdsterraRedirect } from "./components";
+import { normalizeInitialBrowserPath } from './utils/urlPath.ts';
 
 function Root() {
   const adsterraConfig = getAdsterraConfig();
@@ -28,6 +29,8 @@ function Root() {
     </HelmetProvider>
   );
 }
+
+normalizeInitialBrowserPath();
 
 const rootElement = document.getElementById('root');
 if (rootElement) {
