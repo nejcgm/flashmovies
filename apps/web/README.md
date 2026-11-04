@@ -29,6 +29,8 @@ node scripts/sitemap/notify-indexnow.js --live
 
 ## Hosting deploy
 
+`npm run build` is a production Vite build. It requires non-empty `VITE_API_KEY` and `VITE_API_URL`, from `apps/web/.env` (including mode-specific env files) or from the process environment. If either value is missing or blank, the build throws before it writes the client bundle. That stops a fresh clone with no `.env` from shipping a client that calls TMDB with no `Authorization` header and sends API requests to `http://localhost:3000`. Copy `apps/web/.env.example` to `apps/web/.env` and set both values before deploying. `npm run dev` and non-production modes are not checked.
+
 `npm run deploy` builds the site, runs `npm run sync:sitemap-live` (downloads `https://flashmovies.xyz/sitemap.xml` and its child sitemaps into `dist/`, unchanged), then `firebase deploy --only hosting`.
 
 Firebase Hosting `predeploy` runs `node scripts/sitemap/guard-live.js`. The guard fetches the live sitemap and refuses the deploy if `dist/sitemap.xml` or any child sitemap has an older max `lastmod` or fewer URLs than live. A failed live fetch fails the deploy as well. Set `SITEMAP_GUARD_SKIP=1` to bypass the guard.
