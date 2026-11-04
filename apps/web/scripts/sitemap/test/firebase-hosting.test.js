@@ -31,6 +31,32 @@ describe("firebase hosting sitemap config", () => {
     assert.match(childSlash.regex, /\(\?P<file>/);
   });
 
+  it("301s trailing-slash movie and watch paths and leaves the query string off the destination", () => {
+    const redirects = hosting.redirects || [];
+    const movie = redirects.find((rule) => rule.regex === "^/movie-info/+$");
+    const watch = redirects.find((rule) => rule.regex === "^/full-movie/+$");
+    assert.ok(movie, "missing /movie-info/ redirect");
+    assert.ok(watch, "missing /full-movie/ redirect");
+    assert.equal(movie.destination, "/movie-info");
+    assert.equal(watch.destination, "/full-movie");
+    assert.equal(movie.type, 301);
+    assert.equal(watch.type, 301);
+    assert.equal(String(movie.destination).includes("?"), false);
+    assert.equal(String(watch.destination).includes("?"), false);
+
+    const moviePattern = new RegExp(movie.regex);
+    const watchPattern = new RegExp(watch.regex);
+    assert.equal(moviePattern.test("/movie-info/"), true);
+    assert.equal(moviePattern.test("/movie-info///"), true);
+    assert.equal(moviePattern.test("/movie-info"), false);
+    assert.equal(moviePattern.test("/movie-info/extra/"), false);
+    assert.equal(moviePattern.test("/movie-info?type=movie&id=550"), false);
+    assert.equal(watchPattern.test("/full-movie/"), true);
+    assert.equal(watchPattern.test("/full-movie///"), true);
+    assert.equal(watchPattern.test("/full-movie"), false);
+    assert.equal(watchPattern.test("/list-items/"), false);
+  });
+
   it("applies XML Content-Type only to real sitemap files, not trailing slashes", () => {
     const xmlHeader = (hosting.headers || []).find((entry) => {
       const headers = entry.headers || [];

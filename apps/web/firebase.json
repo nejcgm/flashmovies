@@ -12,6 +12,16 @@
         "regex": "^/sitemaps/(?P<file>[^/]+\\.xml)/$",
         "destination": "/sitemaps/:file",
         "type": 301
+      },
+      {
+        "regex": "^/movie-info/+$",
+        "destination": "/movie-info",
+        "type": 301
+      },
+      {
+        "regex": "^/full-movie/+$",
+        "destination": "/full-movie",
+        "type": 301
       }
     ],
     "rewrites": [

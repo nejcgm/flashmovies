@@ -1,4 +1,13 @@
+import {
+  buildLandingParams,
+  isHeadlessAnalyticsClient,
+  loadOrCreateFirstTouch,
+  shouldRenewGaSession,
+  type FirstTouchStorage,
+  type LandingParams,
+} from "./gaAttribution.ts";
 import { formatTitle } from "./helpers.ts";
+import { stripTrailingSlashPath } from "./urlPath.ts";
 
 /** Same string as `Meta`'s default title. Sent on `/` so the hit is not blank. */
 export const HOME_PAGE_TITLE =
@@ -18,8 +27,8 @@ export const TERMS_PAGE_TITLE = "Terms and Conditions — Flash Movies";
 const ASYNC_TITLE_PATHS = new Set(["/movie-info", "/full-movie"]);
 
 /**
- * Route matching ignores trailing slashes and case. The document location
- * sent to GA stays the raw URL.
+ * Route matching ignores trailing slashes and case. `page_location` drops a
+ * trailing slash (except `/`) and keeps the query string.
  */
 export function normalizeRoutePath(pathname: string): string {
   let path = pathname.trim().toLowerCase();
@@ -83,7 +92,8 @@ export function toPageLocation(
   search: string,
 ): string {
   const base = origin.replace(/\/+$/, "");
-  const path = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const rawPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const path = stripTrailingSlashPath(rawPath);
   return `${base}${path}${normalizeSearch(search)}`;
 }
 
@@ -347,6 +357,29 @@ let scriptRequested = false;
 let pageHideBound = false;
 let webVitalsStarted = false;
 let singleton: PageViewModel | null = null;
+let userPropertiesQueued = false;
+let landingPending = true;
+let lastGaHitAt = 0;
+
+/** Timestamp of the last page_view or event queued for GA. */
+export function noteGaHit(now: number = Date.now()): void {
+  lastGaHitAt = now;
+}
+
+export function resetGaRuntimeForTests(): void {
+  configured = false;
+  scriptRequested = false;
+  pageHideBound = false;
+  webVitalsStarted = false;
+  userPropertiesQueued = false;
+  landingPending = true;
+  lastGaHitAt = 0;
+  activePage = null;
+  singleton = null;
+  if (typeof window !== "undefined") {
+    delete (window as Window & { gtag?: unknown }).gtag;
+  }
+}
 
 export function getActivePage(): ActivePage | null {
   return activePage;
@@ -414,6 +447,7 @@ function installGtagFunction(): void {
     target?: string | Date,
     params?: Record<string, unknown>,
   ) => {
+    if (command === "event") noteGaHit();
     if (
       command === "event" &&
       typeof target === "string" &&
@@ -438,6 +472,19 @@ function flushPendingPageView(measurementId: string): void {
   if (command) dispatchPageView(command, measurementId);
 }
 
+const SESSION_ACTIVITY_EVENTS = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
+
+function maybeRenewSession(measurementId: string): void {
+  if (!shouldRenewGaSession(Date.now(), lastGaHitAt)) return;
+  const page = getActivePage();
+  if (!page?.page_title.trim() || !page.page_location) return;
+  dispatchPageView(
+    { page_title: page.page_title, page_location: page.page_location },
+    measurementId,
+    { sessionStart: true },
+  );
+}
+
 function bindPageHide(measurementId: string): void {
   if (pageHideBound) return;
   pageHideBound = true;
@@ -449,7 +496,16 @@ function bindPageHide(measurementId: string): void {
       if (shouldFlushForPageExit("visibilitychange", document.visibilityState)) {
         flushPendingPageView(measurementId);
       }
+      if (document.visibilityState === "visible") maybeRenewSession(measurementId);
     });
+  }
+  if (typeof window.addEventListener === "function") {
+    for (const eventName of SESSION_ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, () => maybeRenewSession(measurementId), {
+        capture: true,
+        passive: true,
+      });
+    }
   }
 }
 
@@ -507,7 +563,54 @@ export function armGaScript(measurementId: string): void {
   document.head.appendChild(script);
 }
 
+function browserNavigator(): { webdriver?: boolean; userAgent?: string } | null {
+  if (typeof window === "undefined" || !window.navigator) return null;
+  return window.navigator;
+}
+
+function readStorage(): FirstTouchStorage | null {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function collectLandingParams(): LandingParams {
+  const referrer = typeof document !== "undefined" ? document.referrer || "" : "";
+  const pathname = typeof window !== "undefined" ? window.location?.pathname || "/" : "/";
+  const search = typeof window !== "undefined" ? window.location?.search || "" : "";
+  const userAgent = browserNavigator()?.userAgent || "";
+  return buildLandingParams({
+    referrer,
+    landingPath: normalizeRoutePath(pathname),
+    search,
+    userAgent,
+  });
+}
+
+function queueFirstTouchUserProperties(): void {
+  if (userPropertiesQueued) return;
+  userPropertiesQueued = true;
+  const landing = collectLandingParams();
+  const today = new Date().toISOString().slice(0, 10);
+  const touch = loadOrCreateFirstTouch(
+    readStorage(),
+    {
+      referrer_host: landing.referrer_host,
+      landing_path: landing.landing_path,
+    },
+    today,
+  );
+  queueGtag("set", "user_properties", {
+    first_referrer_host: touch.first_referrer_host,
+    first_landing_path: touch.first_landing_path,
+  });
+}
+
 export function ensureGaConfig(measurementId: string = GA_MEASUREMENT_ID): void {
+  if (isHeadlessAnalyticsClient(browserNavigator())) return;
   installGtagFunction();
   bindPageHide(measurementId);
   if (configured) return;
@@ -516,12 +619,15 @@ export function ensureGaConfig(measurementId: string = GA_MEASUREMENT_ID): void 
   // queued after this and before the script is inserted.
   queueGtag("js", new Date());
   queueGtag("config", measurementId, { send_page_view: false });
+  queueFirstTouchUserProperties();
 }
 
 export function dispatchPageView(
   command: GaPageView,
   measurementId: string = GA_MEASUREMENT_ID,
+  options?: { sessionStart?: boolean },
 ): void {
+  if (isHeadlessAnalyticsClient(browserNavigator())) return;
   if (!command.page_title.trim() || !command.page_location) return;
   ensureGaConfig(measurementId);
   setActivePage(command);
@@ -530,6 +636,11 @@ export function dispatchPageView(
     page_location: command.page_location,
   };
   if (command.page_referrer) params.page_referrer = command.page_referrer;
+  if (options?.sessionStart || landingPending) {
+    Object.assign(params, collectLandingParams());
+    landingPending = false;
+  }
+  noteGaHit();
   // Enhanced measurement (scroll, for example) reads document.title. The
   // manual page_view already carries page_title, but those automatic hits
   // do not. Fill a blank title before gtag.js loads.

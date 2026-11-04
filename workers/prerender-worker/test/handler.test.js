@@ -60,6 +60,66 @@ const env = {
 };
 
 describe("worker request handling", () => {
+  it("301s trailing-slash movie and watch URLs without hitting origin", async () => {
+    const fetchImpl = async () => {
+      throw new Error("slashed movie URLs must not hit origin or TMDB");
+    };
+    const cases = [
+      {
+        from: "https://flashmovies.xyz/movie-info/?type=movie&id=550&utm_source=ig",
+        to: "https://flashmovies.xyz/movie-info?type=movie&id=550&utm_source=ig",
+        robots: null,
+      },
+      {
+        from: "https://flashmovies.xyz/full-movie///?type=tv&id=1396",
+        to: "https://flashmovies.xyz/full-movie?type=tv&id=1396",
+        robots: "noindex",
+      },
+      {
+        from: "https://flashmovies.xyz/Full-Movie/?type=movie&id=550",
+        to: "https://flashmovies.xyz/Full-Movie?type=movie&id=550",
+        robots: "noindex",
+      },
+    ];
+    for (const userAgent of [
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]) {
+      for (const item of cases) {
+        const response = await handleRequest(
+          new Request(item.from, { headers: { "user-agent": userAgent } }),
+          env,
+          {},
+          { fetch: fetchImpl, cache: memoryCache() },
+        );
+        assert.equal(response.status, 301, item.from);
+        assert.equal(response.headers.get("location"), item.to, item.from);
+        assert.equal(response.headers.get("x-flash-crawler"), null, item.from);
+        assert.equal(response.headers.get("x-robots-tag"), item.robots, item.from);
+        assert.equal(await response.text(), "", item.from);
+      }
+    }
+
+    const head = await handleRequest(
+      new Request("https://flashmovies.xyz/full-movie/?type=movie&id=550", {
+        method: "HEAD",
+        headers: {
+          "user-agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        },
+      }),
+      env,
+      {},
+      { fetch: fetchImpl, cache: memoryCache() },
+    );
+    assert.equal(head.status, 301);
+    assert.equal(
+      head.headers.get("location"),
+      "https://flashmovies.xyz/full-movie?type=movie&id=550",
+    );
+    assert.equal(head.headers.get("x-robots-tag"), "noindex");
+  });
+
   it("301s /sitemap.xml/ to /sitemap.xml without hitting origin or crawler HTML", async () => {
     const fetchImpl = async () => {
       throw new Error("trailing-slash sitemaps must not hit origin or TMDB");
@@ -300,9 +360,7 @@ describe("worker request handling", () => {
 
     const watchPaths = [
       { path: "/full-movie?type=movie&id=550", crawlerMeta: "noindex, follow" },
-      { path: "/full-movie/?type=movie&id=550", crawlerMeta: "noindex, follow" },
       { path: "/FULL-MOVIE?type=movie&id=550", crawlerMeta: "noindex, nofollow" },
-      { path: "/Full-Movie/?type=movie&id=550", crawlerMeta: "noindex, nofollow" },
     ];
 
     for (const { path, crawlerMeta } of watchPaths) {
@@ -333,7 +391,7 @@ describe("worker request handling", () => {
     }
 
     const head = await handleRequest(
-      new Request("https://flashmovies.xyz/full-movie/?type=movie&id=550", {
+      new Request("https://flashmovies.xyz/full-movie?type=movie&id=550", {
         method: "HEAD",
         headers: { "user-agent": browser },
       }),
