@@ -2,8 +2,9 @@
  * Fail a hosting deploy when dist sitemaps would regress the live site.
  *
  * Compares https://flashmovies.xyz/sitemap.xml and each child sitemap to dist/.
- * Older max lastmod or fewer URLs refuses the deploy. A failed live fetch fails
- * closed. Set SITEMAP_GUARD_SKIP=1 to bypass.
+ * Older max lastmod or fewer URLs refuses the deploy. A failed live fetch, a
+ * live body that is not a <sitemapindex>, or an index with no child sitemap
+ * refs fails closed. Set SITEMAP_GUARD_SKIP=1 to bypass.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -63,6 +64,24 @@ export function guardFailureMessage(reasons, liveIndexUrl = LIVE_SITEMAP_INDEX) 
 }
 
 /**
+ * Fail closed unless the live index is a sitemap index with at least one child.
+ * An empty string is a fetched body, not a missing file.
+ * @param {string} xml
+ * @param {string} [liveIndexUrl]
+ * @returns {string | null}
+ */
+export function liveIndexClosedReason(xml, liveIndexUrl = LIVE_SITEMAP_INDEX) {
+  const body = String(xml ?? "");
+  if (!/<sitemapindex[\s>]/.test(body)) {
+    return `live index ${liveIndexUrl} is not a <sitemapindex> XML document; failing closed`;
+  }
+  if (childSitemapRefs(body).length === 0) {
+    return `no child sitemaps listed in ${liveIndexUrl}; failing closed`;
+  }
+  return null;
+}
+
+/**
  * @param {Record<string, string | undefined>} distFiles
  * @param {Record<string, string | undefined>} liveFiles
  * @param {object} [options]
@@ -75,9 +94,12 @@ export function compareSitemapFiles(distFiles, liveFiles, options = {}) {
   const reasons = [];
   const liveIndex = liveFiles["sitemap.xml"];
   const distIndex = distFiles["sitemap.xml"];
+  const indexReason = liveIndex == null ? null : liveIndexClosedReason(liveIndex, liveIndexUrl);
 
-  if (!liveIndex) {
+  if (liveIndex == null) {
     reasons.push("live sitemap.xml is unavailable; failing closed");
+  } else if (indexReason) {
+    reasons.push(indexReason);
   } else if (!distIndex) {
     reasons.push("dist/sitemap.xml is missing");
   } else {
@@ -90,7 +112,8 @@ export function compareSitemapFiles(distFiles, liveFiles, options = {}) {
     );
   }
 
-  for (const child of childSitemapRefs(liveIndex || "")) {
+  const children = liveIndex != null && !indexReason ? childSitemapRefs(liveIndex) : [];
+  for (const child of children) {
     if (liveErrors[child.relPath]) {
       reasons.push(`dist/${child.relPath}: ${liveErrors[child.relPath]}`);
       continue;
@@ -174,7 +197,9 @@ export async function runSitemapGuard(options = {}) {
     distFiles["sitemap.xml"] = readFileSync(distIndexPath, "utf8");
   }
 
-  for (const child of childSitemapRefs(liveIndexXml)) {
+  const indexReason = liveIndexClosedReason(liveIndexXml, liveIndexUrl);
+  const children = indexReason ? [] : childSitemapRefs(liveIndexXml);
+  for (const child of children) {
     try {
       liveFiles[child.relPath] = (await fetchSitemapBody(child.url, fetchImpl)).toString("utf8");
     } catch (error) {

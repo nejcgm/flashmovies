@@ -180,6 +180,99 @@ describe("sitemap deploy guard", () => {
     assert.match(childFailure.message, /sync:sitemap-live/);
   });
 
+  it("fails closed when the live index is HTML", async () => {
+    const html =
+      '<!DOCTYPE html><html><head><title>Flash Movies</title></head><body><div id="root"></div></body></html>';
+    const dist = filesFor("2026-10-01", [home, faq]);
+    const compared = compareSitemapFiles(dist, { "sitemap.xml": html });
+    assert.equal(compared.ok, false);
+    assert.match(compared.message, /is not a <sitemapindex> XML document/);
+    assert.match(compared.message, /failing closed/);
+    assert.match(compared.message, /SITEMAP_GUARD_SKIP=1/);
+
+    const emptyBody = compareSitemapFiles(dist, { "sitemap.xml": "" });
+    assert.equal(emptyBody.ok, false);
+    assert.match(emptyBody.message, /is not a <sitemapindex> XML document/);
+
+    const errorPage = compareSitemapFiles(dist, {
+      "sitemap.xml": "<html><body>502 Bad Gateway</body></html>",
+    });
+    assert.equal(errorPage.ok, false);
+    assert.match(errorPage.message, /is not a <sitemapindex> XML document/);
+
+    const distDir = tempDir();
+    mkdirSync(path.join(distDir, "sitemaps"), { recursive: true });
+    writeFileSync(path.join(distDir, "sitemap.xml"), dist["sitemap.xml"]);
+    writeFileSync(path.join(distDir, "sitemaps", "static.xml"), dist["sitemaps/static.xml"]);
+    const warnings = [];
+    const guarded = await runSitemapGuard({
+      env: {},
+      distDir,
+      log: () => {},
+      warn: (message) => warnings.push(message),
+      fetchImpl: async () =>
+        new Response(html, { status: 200, headers: { "content-type": "text/html" } }),
+    });
+    assert.equal(guarded.ok, false);
+    assert.equal(guarded.fetchFailed, undefined);
+    assert.match(guarded.message, /is not a <sitemapindex> XML document/);
+    assert.match(guarded.message, /failing closed/);
+    assert.match(warnings.join("\n"), /failing closed/);
+  });
+
+  it("fails closed when the live index has zero sitemap entries", async () => {
+    const emptyIndex =
+      '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</sitemapindex>\n';
+    const dist = filesFor("2026-10-01", [home, faq]);
+    const compared = compareSitemapFiles(dist, { "sitemap.xml": emptyIndex });
+    assert.equal(compared.ok, false);
+    assert.match(compared.message, /no child sitemaps listed in/);
+    assert.match(compared.message, /failing closed/);
+    assert.match(compared.message, /SITEMAP_GUARD_SKIP=1/);
+
+    const distDir = tempDir();
+    mkdirSync(path.join(distDir, "sitemaps"), { recursive: true });
+    writeFileSync(path.join(distDir, "sitemap.xml"), dist["sitemap.xml"]);
+    writeFileSync(path.join(distDir, "sitemaps", "static.xml"), dist["sitemaps/static.xml"]);
+    const guarded = await runSitemapGuard({
+      env: {},
+      distDir,
+      log: () => {},
+      warn: () => {},
+      fetchImpl: async () => new Response(emptyIndex, { status: 200 }),
+    });
+    assert.equal(guarded.ok, false);
+    assert.match(guarded.message, /no child sitemaps listed in/);
+    assert.match(guarded.message, /failing closed/);
+  });
+
+  it("passes when the live index is a normal sitemap index", async () => {
+    const files = filesFor("2026-10-01", [home, faq]);
+    assert.equal(compareSitemapFiles(files, files).ok, true);
+
+    const distDir = tempDir();
+    mkdirSync(path.join(distDir, "sitemaps"), { recursive: true });
+    writeFileSync(path.join(distDir, "sitemap.xml"), files["sitemap.xml"]);
+    writeFileSync(path.join(distDir, "sitemaps", "static.xml"), files["sitemaps/static.xml"]);
+    const logs = [];
+    const guarded = await runSitemapGuard({
+      env: {},
+      distDir,
+      log: (message) => logs.push(message),
+      warn: (message) => {
+        throw new Error(message);
+      },
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href.endsWith("/sitemaps/static.xml")) return new Response(files["sitemaps/static.xml"]);
+        if (href.endsWith("/sitemap.xml")) return new Response(files["sitemap.xml"]);
+        return new Response("missing", { status: 404 });
+      },
+    });
+    assert.equal(guarded.ok, true);
+    assert.match(logs.join("\n"), /not older or smaller than live/);
+  });
+
   it("wires the guard into hosting predeploy and sync into npm run deploy", () => {
     const firebase = JSON.parse(readFileSync(path.join(webRoot, "firebase.json"), "utf8"));
     assert.deepEqual(firebase.hosting.predeploy, ["node scripts/sitemap/guard-live.js"]);
