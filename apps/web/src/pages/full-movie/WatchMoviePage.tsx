@@ -19,6 +19,7 @@ import {
   resetWatchPlayback,
   seasonEpisodeForProvider,
 } from "./watchPlayback.ts";
+import { canonicalWatchUrl } from "./watchCanonical.ts";
 
 type DetailStatus = "loading" | "ready" | "not_found" | "error";
 
@@ -174,7 +175,7 @@ export function WatchMoviePage() {
                 ? `https://image.tmdb.org/t/p/w500${info.poster_path}`
                 : "https://flashmovies.xyz/flash-movies-logo.png"
           }
-          url={window.location.href}
+          url={canonicalWatchUrl(window.location.origin, pathname, search)}
           keywords={[
             displayName,
             ...(info.genres?.map((genre: { name: string }) => genre.name) || []),

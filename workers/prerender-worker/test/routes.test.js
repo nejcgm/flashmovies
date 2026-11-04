@@ -10,6 +10,7 @@ import {
   isIndexNowKeyPath,
   parseRoute,
   shouldBypass,
+  trailingSlashMovieRedirect,
   trailingSlashSitemapRedirect,
 } from "../src/routes.js";
 
@@ -121,6 +122,47 @@ describe("routes", () => {
         new URL("https://flashmovies.xyz/movie-info/?type=movie&id=550"),
         origin,
       ),
+      null,
+    );
+  });
+
+  it("301s trailing-slash movie and watch paths and keeps the query string", () => {
+    const origin = "https://flashmovies.xyz";
+    assert.equal(
+      trailingSlashMovieRedirect(
+        new URL("https://flashmovies.xyz/movie-info/?type=movie&id=550&utm_source=ig"),
+        origin,
+      ),
+      "https://flashmovies.xyz/movie-info?type=movie&id=550&utm_source=ig",
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(
+        new URL("https://flashmovies.xyz/full-movie///?type=tv&id=1396"),
+        origin,
+      ),
+      "https://flashmovies.xyz/full-movie?type=tv&id=1396",
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(
+        new URL("https://www.flashmovies.xyz/Movie-Info/?id=550&type=movie"),
+        "https://www.flashmovies.xyz",
+      ),
+      "https://www.flashmovies.xyz/Movie-Info?id=550&type=movie",
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(new URL("https://flashmovies.xyz/movie-info?type=movie&id=550"), origin),
+      null,
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(new URL("https://flashmovies.xyz/full-movie"), origin),
+      null,
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(new URL("https://flashmovies.xyz/list-items/"), origin),
+      null,
+    );
+    assert.equal(
+      trailingSlashMovieRedirect(new URL("https://flashmovies.xyz/movie-info/extra/"), origin),
       null,
     );
   });

@@ -4,7 +4,7 @@ import {
   isWatchableTitle,
   resetWatchPlayback,
   seasonEpisodeForProvider,
-} from "./watchPlayback.ts";
+} from "../../../src/pages/full-movie/watchPlayback.ts";
 
 describe("resetWatchPlayback", () => {
   it("drops the previous stream and episode when the title changes", () => {
