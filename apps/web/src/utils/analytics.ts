@@ -128,10 +128,42 @@ export function trackCheckoutError(errorCode: string, errorMessage: string) {
   });
 }
 
-/** Sends GA4 `purchase` once per Stripe session id. */
+export function trackCheckoutRetry(planCode: string, source: CheckoutSource) {
+  gtag("event", "checkout_retry", {
+    event_category: "monetisation",
+    event_label: planCode,
+    checkout_source: source,
+  });
+}
+
+export interface PurchaseTrackOptions {
+  /** Called by gtag after the hit is handed to the transport. */
+  eventCallback?: () => void;
+}
+
+export function hasRecordedPurchase(
+  sessionId: string,
+  storage: PurchaseStorage | null = browserPurchaseStorage(),
+): boolean {
+  if (!sessionId || !storage) return false;
+  try {
+    return storage.getItem(purchaseStorageKey(sessionId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends GA4 `purchase` once per Stripe session id.
+ * `transport_type: beacon` is required: the plans page removes `session_id`
+ * as soon as the hit is accepted, and that history update aborts an
+ * in-flight `fetch` collect. `begin_checkout` is not affected because the
+ * Stripe redirect waits on the checkout request.
+ */
 export function trackPurchase(
   sessionId: string,
   storage: PurchaseStorage | null = browserPurchaseStorage(),
+  options?: PurchaseTrackOptions,
 ): boolean {
   if (!sessionId) return false;
   const key = purchaseStorageKey(sessionId);
@@ -140,17 +172,20 @@ export function trackPurchase(
   } catch {
     // Storage can throw in private mode. Still try to send once.
   }
-  const sent = gtag("event", "purchase", {
+  const params: Record<string, unknown> = {
     transaction_id: sessionId,
     value: PRO_PRICE,
     currency: "USD",
     items: [{ ...PRO_LIFETIME_ITEM }],
-  });
+    transport_type: "beacon",
+  };
+  if (options?.eventCallback) params.event_callback = options.eventCallback;
+  const sent = gtag("event", "purchase", params);
   if (!sent) return false;
   try {
     storage?.setItem(key, "1");
   } catch {
-    // The hit was sent. A later visit may send it again if storage failed.
+    // The hit was queued. A later visit may send it again if storage failed.
   }
   return true;
 }

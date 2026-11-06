@@ -7,6 +7,7 @@ import {
   purchaseStorageKey,
   trackBeginCheckout,
   trackCheckoutError,
+  trackCheckoutRetry,
   trackPlansAuthIntent,
   trackPurchase,
   trackSignUp,
@@ -137,6 +138,7 @@ describe("purchase dedupe", () => {
         value: 6.99,
         currency: "USD",
         items: [EXPECTED_ITEM],
+        transport_type: "beacon",
       },
     ]);
   });
@@ -229,5 +231,23 @@ describe("checkout_error", () => {
     });
     assert.equal(details.error_message.length, 80);
     assert.equal(details.error_message.endsWith("..."), true);
+  });
+});
+
+describe("checkout_retry", () => {
+  it("sends the plan and the checkout source", () => {
+    const events = installGtag();
+    trackCheckoutRetry("pro_lifetime", "after_register");
+    assert.deepEqual(events, [
+      [
+        "event",
+        "checkout_retry",
+        {
+          event_category: "monetisation",
+          event_label: "pro_lifetime",
+          checkout_source: "after_register",
+        },
+      ],
+    ]);
   });
 });
