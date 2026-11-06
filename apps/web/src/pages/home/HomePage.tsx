@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
   fetchSpecific,
@@ -15,6 +15,7 @@ import { ProPlansPromoStrip } from "../../components/common";
 import { PRO_PRICE } from "../../config/proCheckoutPaths";
 import type { MediaListItem } from "../../interfaces/media/index.ts";
 import { useUser } from "../../context/UserContext";
+import { ContinueWatchingRow } from "../../components/continue-watching/ContinueWatchingRow";
 
 const LIST_MORE = {
   heroNowPlaying:
@@ -43,6 +44,7 @@ export function HomePage() {
   const [trendingTv, setTrendingTv] = useState<MediaListItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const { isPro } = useUser();
+  const continueWatchingShown = useRef(false);
 
   const heroPage = 2;
   const classicPage = 1;
@@ -161,6 +163,8 @@ export function HomePage() {
               </Link>
             </p>
           )}
+
+          <ContinueWatchingRow shownRef={continueWatchingShown} />
 
           <SectionDivider title="Movies" icon="movie" />
 

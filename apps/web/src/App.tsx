@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthLayout, MainLayout } from "./layout";
 import { Analytics, ContentSquare } from "./SEO";
 import { Spinner } from "./components";
+import { PwaInstallPrompt } from "./components/pwa/PwaInstallPrompt";
 import { lazyNamed } from "./utils/lazyNamed";
 
 const HomePage = lazyNamed(() => import("./pages"), "HomePage");
@@ -45,6 +46,7 @@ export function App() {
     <>
       <Analytics />
       <ContentSquare />
+      <PwaInstallPrompt />
       <Suspense
         fallback={
           <div className="flex min-h-screen items-center justify-center">
