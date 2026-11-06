@@ -189,7 +189,7 @@ describe("guarded /assets passthrough", () => {
     assert.equal(response.headers.get("content-type"), "application/javascript; charset=utf-8");
   });
 
-  it("passes www asset redirects through", async () => {
+  it("301s www asset URLs to the apex without calling origin", async () => {
     let fetches = 0;
     const response = await handleRequest(
       new Request("https://www.flashmovies.xyz/assets/utils-BCn5QfZZ.js"),
@@ -199,15 +199,12 @@ describe("guarded /assets passthrough", () => {
         cache: memoryCache(),
         fetch: async () => {
           fetches += 1;
-          return new Response(null, {
-            status: 301,
-            headers: { location: "https://flashmovies.xyz/assets/utils-BCn5QfZZ.js" },
-          });
+          return new Response("should-not-run");
         },
       },
     );
 
-    assert.equal(fetches, 1);
+    assert.equal(fetches, 0);
     assert.equal(response.status, 301);
     assert.equal(response.headers.get("location"), "https://flashmovies.xyz/assets/utils-BCn5QfZZ.js");
   });

@@ -157,8 +157,20 @@ export function WatchMoviePage() {
 
   return (
     <>
-      {status === "loading" && <Meta robots="noindex, follow" robotsOnly />}
-      {status === "error" && <Meta title={neutralTitle} robots="noindex, follow" />}
+      {status === "loading" && (
+        <Meta
+          robots="noindex, follow"
+          robotsOnly
+          url={canonicalWatchUrl(window.location.origin, pathname, search)}
+        />
+      )}
+      {status === "error" && (
+        <Meta
+          title={neutralTitle}
+          robots="noindex, follow"
+          url={canonicalWatchUrl(window.location.origin, pathname, search)}
+        />
+      )}
       {info && status === "ready" && (
         <Meta
           robots="noindex, follow"

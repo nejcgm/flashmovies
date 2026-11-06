@@ -7,6 +7,7 @@ import { MoreInfo, VideoPlayer } from "../../dialogs";
 import { InfoCta, LazyImage, Rating } from "../../media";
 import { WatchlistHeartButton } from "../../watchlist";
 import { useNavigate } from "react-router-dom";
+import { movieInfoPath } from "../../../utils/titleUrl.ts";
 
 const MoviePlaceholder = "/dark-mode-img-placeholder.png";
 
@@ -33,7 +34,7 @@ export function MovieCard({
 
   const handleCardClick = () => {
     redirectForMovie(ClickTypeEnum.MOVIE_CARD, title, movieId, incrementClick, isPro);
-    navigate(`/movie-info?id=${movieId}&type=${type}`);
+    navigate(movieInfoPath(type, movieId));
   };
 
   return (
