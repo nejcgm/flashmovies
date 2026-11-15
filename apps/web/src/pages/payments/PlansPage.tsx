@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import type { CheckoutSource } from "../../interfaces/analytics/index.ts";
 import type { SubscriptionStatus } from "../../interfaces/user/index.ts";
 import {
   PLANS_AUTO_CHECKOUT_LOGIN,
@@ -8,21 +9,32 @@ import {
   PRO_PRICE,
 } from "../../config/proCheckoutPaths";
 import {
-  checkoutErrorDetails,
+  hasRecordedPurchase,
   trackBeginCheckout,
   trackCheckoutError,
+  trackCheckoutRetry,
   trackPlansAuthIntent,
   trackPurchase,
   trackViewItem,
 } from "../../utils/analytics";
 import { csTagPage } from "../../SEO";
 import { PageHeader } from "../../components/common";
-import { PaymentStatus, PlanCard, StripeBuyButton } from "../../components/payments";
+import { PaymentStatus, PlanCard } from "../../components/payments";
 import { Spinner } from "../../components";
 import { isAuthenticated } from "../../client/auth";
 import { getSubscriptionStatus } from "../../client/user";
 import { createCheckoutSession } from "../../client/payments";
 import { useUser } from "../../context/UserContext";
+import {
+  CHECKOUT_RETRY_LABEL,
+  CHECKOUT_START_ERROR_MESSAGE,
+  checkoutSourceFromOrigin,
+  idlePlansCheckout,
+  runPlansCheckout,
+  type PlansCheckoutKind,
+  type PlansCheckoutState,
+} from "./plansCheckout";
+import { checkoutSessionIdFromSearch } from "./purchaseReturn";
 
 export function PlansPage() {
   useEffect(() => {
@@ -41,6 +53,30 @@ export function PlansPage() {
     message: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [checkoutUi, setCheckoutUi] = useState<PlansCheckoutState>(
+    idlePlansCheckout()
+  );
+  const checkoutSession = useRef<PlansCheckoutState>(idlePlansCheckout());
+  const autoCheckoutStarted = useRef(false);
+
+  const runCheckout = (source: CheckoutSource, kind: PlansCheckoutKind) =>
+    runPlansCheckout(checkoutSession, {
+      source,
+      kind,
+      createCheckout: () => createCheckoutSession("pro_lifetime"),
+      onState: setCheckoutUi,
+      onBegin: (checkoutSource) =>
+        trackBeginCheckout("pro_lifetime", checkoutSource),
+      onRetry: (checkoutSource) =>
+        trackCheckoutRetry("pro_lifetime", checkoutSource),
+      onError: (errorCode, errorMessage, err) => {
+        console.error("Checkout error:", err);
+        trackCheckoutError(errorCode, errorMessage);
+      },
+      redirect: (url) => {
+        window.location.href = url;
+      },
+    });
 
   useEffect(() => {
     const checkStatus = async () => {
@@ -53,21 +89,18 @@ export function PlansPage() {
           setSubscription(status);
           setIsPro(status.isPro);
 
-          if (!status.isPro && searchParams.get("autoCheckout") === "1") {
-            const origin = searchParams.get("checkout_origin");
-            const checkoutSource =
-              origin === "register" ? "after_register" : "after_login";
+          if (
+            !autoCheckoutStarted.current &&
+            !status.isPro &&
+            searchParams.get("autoCheckout") === "1"
+          ) {
+            autoCheckoutStarted.current = true;
+            const checkoutSource = checkoutSourceFromOrigin(
+              searchParams.get("checkout_origin")
+            );
             setSearchParams({}, { replace: true });
-            trackBeginCheckout("pro_lifetime", checkoutSource);
-            try {
-              const { url } = await createCheckoutSession("pro_lifetime");
-              window.location.href = url;
-              return;
-            } catch (err) {
-              console.error("Failed to get subscription status:", err);
-              const { error_code, error_message } = checkoutErrorDetails(err);
-              trackCheckoutError(error_code, error_message);
-            }
+            await runCheckout(checkoutSource, "initial");
+            if (checkoutSession.current.pending) return;
           }
         } catch (err) {
           console.error("Failed to get subscription status:", err);
@@ -81,21 +114,30 @@ export function PlansPage() {
   }, []);
 
   useEffect(() => {
-    const sessionId = searchParams.get("session_id");
+    const sessionId = checkoutSessionIdFromSearch(searchParams.toString());
     const paymentSuccess = searchParams.get("payment") === "success";
-    if (sessionId || paymentSuccess) {
-      setPaymentStatus({
-        status: "success",
-        message:
-          "Payment successful! Your account has been upgraded to Pro. Enjoy premium streaming!",
-      });
-      setIsPro(true);
-      refreshUser();
-      if (sessionId) {
-        trackPurchase(sessionId);
-      }
-      setSearchParams({}, { replace: true });
+    if (!sessionId && !paymentSuccess) return;
+
+    setPaymentStatus({
+      status: "success",
+      message:
+        "Payment successful! Your account has been upgraded to Pro. Enjoy premium streaming!",
+    });
+    setIsPro(true);
+    refreshUser();
+
+    const clearReturnParams = () => setSearchParams({}, { replace: true });
+    if (!sessionId) {
+      clearReturnParams();
+      return;
     }
+
+    // Leave session_id in the URL until gtag has accepted the beacon.
+    // Clearing it in this turn aborts the purchase collect.
+    const sent = trackPurchase(sessionId, undefined, {
+      eventCallback: clearReturnParams,
+    });
+    if (!sent && hasRecordedPurchase(sessionId)) clearReturnParams();
   }, [searchParams, setSearchParams, refreshUser]);
 
   const lifetimeFeatures = [
@@ -207,7 +249,46 @@ export function PlansPage() {
                 </div>
               ) : isLoggedIn ? (
                 <div className="space-y-3">
-                  <StripeBuyButton className="w-full"/>
+                  {checkoutUi.error ? (
+                    <>
+                      <p
+                        className="text-center py-3 text-red-400 text-sm"
+                        role="alert"
+                      >
+                        {CHECKOUT_START_ERROR_MESSAGE}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void runCheckout(
+                            checkoutUi.source ?? "logged_in",
+                            "retry"
+                          );
+                        }}
+                        disabled={checkoutUi.pending}
+                        className="w-full py-3 px-4 bg-[#f5c518] hover:bg-yellow-600 text-black 
+                           font-semibold rounded-lg text-center transition-all duration-300
+                           disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {CHECKOUT_RETRY_LABEL}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void runCheckout("logged_in", "initial");
+                      }}
+                      disabled={checkoutUi.pending}
+                      className="w-full py-3 px-4 bg-[#f5c518] hover:bg-yellow-600 text-black 
+                         font-semibold rounded-lg text-center transition-all duration-300
+                         disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {checkoutUi.pending
+                        ? "Starting checkout..."
+                        : `Get Pro — $${PRO_PRICE.toFixed(2)}`}
+                    </button>
+                  )}
                   <p className="text-center text-gray-500 text-sm">
                     One-time payment, no subscription, nothing to cancel.
                   </p>
