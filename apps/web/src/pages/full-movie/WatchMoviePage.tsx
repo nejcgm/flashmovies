@@ -20,6 +20,8 @@ import {
   seasonEpisodeForProvider,
 } from "./watchPlayback.ts";
 import { canonicalWatchUrl } from "./watchCanonical.ts";
+import { continueWatchingFromPlayback, recordContinueWatchingInBrowser } from "../../utils/continueWatching.ts";
+import { markStartedWatchingInBrowser } from "../../utils/pwaInstall.ts";
 
 type DetailStatus = "loading" | "ready" | "not_found" | "error";
 
@@ -97,6 +99,19 @@ export function WatchMoviePage() {
       cancelled = true;
     };
   }, [movieId, type, pathname, search, attempt]);
+
+  useEffect(() => {
+    if (status !== "ready" || !info || !movieId) return;
+    const entry = continueWatchingFromPlayback({
+      id: movieId,
+      type,
+      title: mediaDisplayTitle(info),
+      poster: info.poster_path,
+      watchedAt: Date.now(),
+    });
+    if (entry) recordContinueWatchingInBrowser(entry);
+    markStartedWatchingInBrowser();
+  }, [status, info, movieId, type]);
 
   const buildFullUrl = useCallback(
     (

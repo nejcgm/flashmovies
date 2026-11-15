@@ -2,6 +2,46 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import viteImagemin from 'vite-plugin-imagemin';
 
+const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|svg)$/i;
+const PWA_ICON = /[/\\]icons[/\\]icon-(192|512)(-maskable)?\.png$/i;
+
+/**
+ * Emit one classic /sw.js from the typed policy. Workbox is not used:
+ * the worker must not precache index.html.
+ */
+function emitServiceWorkerPlugin() {
+  return {
+    name: 'emit-service-worker',
+    apply: 'build' as const,
+    enforce: 'post' as const,
+    closeBundle: {
+      order: 'post' as const,
+      async handler() {
+        const esbuild = (await import('esbuild')) as {
+          build(options: {
+            entryPoints: string[];
+            outfile: string;
+            bundle: boolean;
+            format: 'iife';
+            platform: 'browser';
+            target: string;
+            legalComments: 'none';
+          }): Promise<unknown>;
+        };
+        await esbuild.build({
+          entryPoints: [new URL('./src/pwa/serviceWorker.ts', import.meta.url).pathname],
+          outfile: new URL('./dist/sw.js', import.meta.url).pathname,
+          bundle: true,
+          format: 'iife',
+          platform: 'browser',
+          target: 'es2020',
+          legalComments: 'none',
+        });
+      },
+    },
+  };
+}
+
 /** Client bundle reads these via import.meta.env. Production must not ship without them. */
 export const REQUIRED_PRODUCTION_VITE_ENV = ['VITE_API_KEY', 'VITE_API_URL'] as const;
 
@@ -45,6 +85,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       viteImagemin({
+        filter: (file) => IMAGE_EXT.test(file) && !PWA_ICON.test(file),
         gifsicle: { optimizationLevel: 3, interlaced: true },
         optipng: { optimizationLevel: 5 },
         mozjpeg: { quality: 75, progressive: true },
@@ -58,6 +99,7 @@ export default defineConfig(({ command, mode }) => {
         },
         webp: { quality: 75 },
       }),
+      emitServiceWorkerPlugin(),
     ],
     resolve: {
       alias: {
