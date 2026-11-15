@@ -20,7 +20,7 @@ export function Meta({
   title,
   description,
   keywords = [],
-  url="https://flashmovies.xyz",
+  url="https://flashmovies.xyz/",
   image="https://flashmovies.xyz/flash-movies-logo.png",
   robots="index, follow",
   robotsOnly = false,
@@ -76,6 +76,7 @@ export function Meta({
     return (
       <Helmet>
         {robots && <meta name="robots" content={robots} />}
+        {url && <link rel="canonical" href={url} />}
       </Helmet>
     );
   }

@@ -4,6 +4,7 @@ import Cross from "../../assets/gridicons_cross.png";
 import { fetchSpecific } from "../../client/tmdb.js";
 import { CustomButton } from "../buttons";
 import { useNavigate } from "react-router-dom";
+import { fullMoviePath, movieInfoPath } from "../../utils/titleUrl.ts";
 import { triggerContextAdRedirectDirect } from "../../utils/contextAdRedirect";
 import { useAdTracker } from "../../context/AdTrackerContext";
 import { useUser } from "../../context/UserContext";
@@ -78,7 +79,7 @@ export function VideoPlayer({
                   isPro
                 }, incrementClick);
                 onCancel();
-                navigate(`/${baseUrl}?id=${movieId}&type=${type}`);
+                navigate(baseUrl === "full-movie" ? fullMoviePath(type, movieId) : movieInfoPath(type, movieId));
               }}
             >
               Watch Now

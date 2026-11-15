@@ -5,6 +5,7 @@ import { useUser } from '../../../context/UserContext';
 import { ClickTypeEnum } from '../../../interfaces/analytics/index.ts';
 import { LazyImage } from "../../media";
 import { useNavigate } from "react-router-dom";
+import { movieInfoPath } from "../../../utils/titleUrl.ts";
 
 const PersonPlaceholder = "/dark-mode-avatar-placeholder.png";
 
@@ -37,7 +38,7 @@ export function ActorCard({
       clickType: ClickTypeEnum.MOVIE_CARD,
       isPro
     }, incrementClick);
-    navigate(`/movie-info?id=${actorId}&type=${media}`);
+    navigate(movieInfoPath(media, actorId));
   };
 
   return (

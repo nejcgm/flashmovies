@@ -16,7 +16,7 @@ import {
   listPageParagraphs,
 } from "./list-copy.js";
 import { tmdbImageUrl } from "./tmdb.js";
-import { isBlockedTitle } from "./routes.js";
+import { isBlockedTitle, movieInfoCanonical } from "./routes.js";
 import { popularTitlesSection } from "./popular-titles.js";
 
 /**
@@ -33,6 +33,7 @@ import { popularTitlesSection } from "./popular-titles.js";
  * @property {string[]} paragraphs
  * @property {Array<{ href: string, text: string }>} [links]
  * @property {Array<{ href: string, text: string }>} [similarTitles]
+ * @property {Array<{ href: string, text: string }>} [credits]
  * @property {Array<{ title: string, links: Array<{ href: string, text: string }> }>} [navSections]
  * @property {object[]} jsonLd
  * @property {Array<{ question: string, answer: string }>} [faq]
@@ -182,6 +183,44 @@ function castNames(credits, limit = 8) {
   return cast.slice(0, limit).map((c) => c.name).filter(Boolean);
 }
 
+/** Same shape as the on-page credits carousel (up to 20 names). */
+export const CREDIT_LINKS_MAX = 20;
+
+/**
+ * Visible credit names. Linked when TMDB sent a person id, plain text otherwise.
+ * @param {object | null | undefined} credits
+ * @returns {Array<{ href: string, text: string }>}
+ */
+export function castCreditLinks(credits, limit = CREDIT_LINKS_MAX) {
+  const cast = Array.isArray(credits?.cast) ? credits.cast : [];
+  const links = [];
+  const seen = new Set();
+  for (const member of cast) {
+    if (links.length >= limit) break;
+    const name = String(member?.name || "").trim();
+    if (!name) continue;
+    const id = member?.id;
+    const hasId = id != null && /^\d+$/.test(String(id));
+    const key = hasId ? String(id) : name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push(
+      hasId
+        ? { href: `/movie-info?type=person&id=${id}`, text: name }
+        : { href: "", text: name },
+    );
+  }
+  return links;
+}
+
+function runtimeLabel(minutes) {
+  const value = Number(minutes);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const hours = Math.floor(value / 60);
+  const remaining = value % 60;
+  return `${hours}h ${remaining}m`;
+}
+
 /** Recommendations first, then similar, capped so each info page adds a small crawl fan-out. */
 export const SIMILAR_TITLES_MAX = 12;
 
@@ -287,8 +326,24 @@ export function detailPage({ route, data, canonical, siteOrigin }) {
           .join(". "),
   ].filter(Boolean);
 
-  const infoUrl = `${siteOrigin}/movie-info?type=${type}&id=${route.id}`;
+  const origin = String(siteOrigin || "").replace(/\/+$/, "");
+  const infoCanonical = movieInfoCanonical(origin, type, String(route.id));
+  const pageCanonical = isWatchPage ? infoCanonical : canonical || infoCanonical;
+  const infoUrl = infoCanonical;
   const watchUrl = `/full-movie?type=${type}&id=${route.id}`;
+  const facts = [];
+  if (type === "movie" || type === "tv") {
+    const released = data.release_date || data.first_air_date || "";
+    if (released) facts.push(String(released));
+    if (type === "movie") {
+      const runtime = runtimeLabel(data.runtime);
+      if (runtime) facts.push(runtime);
+    }
+    if (data.original_language) facts.push(String(data.original_language));
+  }
+  if (facts.length) paragraphs.push(facts.join(", "));
+
+  const substantive = Boolean(overview) || genres.length > 0 || actors.length > 0;
   const jsonLd = [];
 
   if (type === "person") {
@@ -298,7 +353,7 @@ export function detailPage({ route, data, canonical, siteOrigin }) {
       name: display,
       description: overview ? truncate(overview, 400) : undefined,
       image: image,
-      url: canonical,
+      url: pageCanonical,
       birthDate: data.birthday || undefined,
       jobTitle: data.known_for_department || undefined,
     });
@@ -310,7 +365,7 @@ export function detailPage({ route, data, canonical, siteOrigin }) {
       name: display,
       description: overview ? truncate(overview, 400) : undefined,
       image,
-      url: canonical,
+      url: pageCanonical,
       datePublished: data.release_date || data.first_air_date || undefined,
       genre: genres.length ? genres : undefined,
       director: directors.map((name) => ({ "@type": "Person", name })),
@@ -350,13 +405,15 @@ export function detailPage({ route, data, canonical, siteOrigin }) {
     status: 200,
     title: detailPageTitle(type, isWatchPage, titled),
     description: assertsSiteCopy(description),
-    canonical,
+    canonical: pageCanonical,
     image,
     imageAlt: titled,
     ogType,
-    robots: isWatchPage ? "noindex, follow" : "index, follow",
-    heading: isWatchPage && type !== "person" ? `Watch ${titled} free online` : titled,
+    robots: isWatchPage || !substantive ? "noindex, follow" : "index, follow",
+    heading: isWatchPage ? `${titled} — Watch on Flash Movies` : `${titled} — Movie Info`,
     paragraphs,
+    credits:
+      !isWatchPage && type !== "person" ? castCreditLinks(data.credits) : [],
     links: [
       ...(type !== "person"
         ? [
@@ -364,7 +421,7 @@ export function detailPage({ route, data, canonical, siteOrigin }) {
               ? { href: `/movie-info?type=${type}&id=${route.id}`, text: `${display} details` }
               : { href: watchUrl, text: `Watch ${display} free online` },
           ]
-        : [{ href: infoUrl.replace(siteOrigin, "") || infoUrl, text: `${display} profile` }]),
+        : [{ href: `/movie-info?type=${type}&id=${route.id}`, text: `${display} profile` }]),
       { href: "/", text: "Flash Movies — watch movies & TV online" },
     ],
     similarTitles: similarTitleLinks(data, route),
@@ -471,6 +528,18 @@ function renderFaq(faq) {
 /**
  * @param {Array<{ href: string, text: string }> | undefined} links
  */
+function renderCredits(links) {
+  if (!links?.length) return "";
+  const items = links
+    .map((link) => {
+      const text = escapeHtml(link.text);
+      if (!link.href) return `      <li>${text}</li>`;
+      return `      <li><a href="${escapeHtml(link.href)}">${text}</a></li>`;
+    })
+    .join("\n");
+  return `\n    <nav aria-label="credits">\n      <h2>credits</h2>\n      <ul>\n${items}\n      </ul>\n    </nav>`;
+}
+
 function renderSimilarTitles(links) {
   if (!links?.length) return "";
   const items = links
@@ -505,7 +574,7 @@ export function renderHtml(page, siteOrigin) {
   const dims = imageDimensions(image);
   const jsonLdBlocks = (page.jsonLd || [])
     .map((block) => JSON.parse(JSON.stringify(block)))
-    .map((block) => `<script type="application/ld+json">${JSON.stringify(block)}</script>`)
+    .map((block) => `<script type="application/ld+json">${JSON.stringify(block).replace(/</g, "\\u003c")}</script>`)
     .join("\n    ");
 
   const paragraphs = (page.paragraphs || [])
@@ -520,6 +589,7 @@ export function renderHtml(page, siteOrigin) {
   const pageLinksNav = links
     ? `\n    <nav aria-label="Related titles">\n      <ul>\n${links}\n      </ul>\n    </nav>`
     : "";
+  const creditsNav = renderCredits(page.credits);
   const similarNav = renderSimilarTitles(page.similarTitles);
   const siteNav = renderNavSections(crawlerMenuSections());
   const faqSection = renderFaq(page.faq);
@@ -562,7 +632,7 @@ export function renderHtml(page, siteOrigin) {
       <h1>${escapeHtml(page.heading)}</h1>
     </header>
     <main>
-${paragraphs}${faqSection}${mainNavSections}${pageLinksNav}${similarNav}
+${paragraphs}${creditsNav}${faqSection}${mainNavSections}${pageLinksNav}${similarNav}
     </main>
     <footer>
       <nav aria-label="Site menu">

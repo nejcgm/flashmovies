@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  apexRedirectUrl,
   canonicalUrl,
   IGNORE_EXTENSIONS,
+  movieInfoCanonical,
   isFullMoviePath,
   isIndexNowKeyPath,
   parseRoute,
@@ -189,5 +191,34 @@ describe("routes", () => {
       canonicalUrl(listUrl, "https://flashmovies.xyz"),
       "https://flashmovies.xyz/list-items?type=movie&search=discover&with_genres=28&title=action-movies",
     );
+
+    const watch = new URL(
+      "https://www.flashmovies.xyz/full-movie?id=550&type=movie&utm_source=ig",
+    );
+    assert.equal(
+      canonicalUrl(watch, "https://flashmovies.xyz"),
+      "https://flashmovies.xyz/movie-info?type=movie&id=550",
+    );
+    assert.equal(
+      movieInfoCanonical("https://flashmovies.xyz/", "tv", "1396"),
+      "https://flashmovies.xyz/movie-info?type=tv&id=1396",
+    );
+  });
+
+  it("redirects http and www to the https apex and leaves other hosts", () => {
+    assert.equal(
+      apexRedirectUrl(new URL("https://www.flashmovies.xyz/movie-info?type=movie&id=550")),
+      "https://flashmovies.xyz/movie-info?type=movie&id=550",
+    );
+    assert.equal(
+      apexRedirectUrl(new URL("http://flashmovies.xyz/movie-info?id=1396&type=tv")),
+      "https://flashmovies.xyz/movie-info?id=1396&type=tv",
+    );
+    assert.equal(
+      apexRedirectUrl(new URL("http://www.flashmovies.xyz/movie-info/?type=movie&id=550")),
+      "https://flashmovies.xyz/movie-info/?type=movie&id=550",
+    );
+    assert.equal(apexRedirectUrl(new URL("https://flashmovies.xyz/")), null);
+    assert.equal(apexRedirectUrl(new URL("https://prerender-worker.example.workers.dev/")), null);
   });
 });

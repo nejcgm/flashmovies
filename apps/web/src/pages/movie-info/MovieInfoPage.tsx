@@ -20,6 +20,7 @@ import {
   fallbackPageTitle,
   signalDetailTitle,
 } from "../../utils/gaPageView.ts";
+import { movieInfoUrl } from "../../utils/titleUrl.ts";
 
 const DETAIL_TYPES = new Set(["movie", "tv", "person"]);
 const BLOCKED_MOVIE_ID = "1439112";
@@ -153,10 +154,17 @@ export function MovieInfoPage() {
   }
 
   const neutralTitle = fallbackPageTitle(pathname, search);
+  const canonical =
+    type && movieId && DETAIL_TYPES.has(type) && /^\d+$/.test(movieId) && !isBlockedMovie(movieId, type)
+      ? movieInfoUrl(type, movieId)
+      : undefined;
 
   return (
     <>
-      {status === "error" && <Meta title={neutralTitle} />}
+      {status === "loading" && canonical && (
+        <Meta robots="index, follow" robotsOnly url={canonical} />
+      )}
+      {status === "error" && <Meta title={neutralTitle} url={canonical} />}
       {info && status === "ready" && (
         <Meta
           title={movieInfoDocumentTitle(info)}
@@ -176,11 +184,7 @@ export function MovieInfoPage() {
               ? `https://image.tmdb.org/t/p/w1280${info.backdrop_path}`
               : "https://flashmovies.xyz/flash-movies-logo.png"
           }
-          url={
-            type && movieId
-              ? `https://flashmovies.xyz/movie-info?type=${type}&id=${movieId}`
-              : "https://flashmovies.xyz"
-          }
+          url={canonical || "https://flashmovies.xyz/"}
           keywords={[
             mediaDisplayTitle(info) || "",
             ...(info.genres?.map((genre: { name: string }) => genre.name) ||
