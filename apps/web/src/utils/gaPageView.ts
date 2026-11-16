@@ -386,6 +386,14 @@ let lastGaHitAt = 0;
 let lastActivityCheckAt = 0;
 let renewingSession = false;
 let configuredMeasurementId = GA_MEASUREMENT_ID;
+/**
+ * Custom events sent before this document's first page_view. Detail routes
+ * hold their page_view until the title is known, and an event queued in that
+ * window (pwa_launch on a standalone launch, for example) would otherwise be
+ * the first hit of the session, ahead of its landing page_view.
+ */
+let preLandingEvents: Array<[string, Record<string, unknown> | undefined]> = [];
+const MAX_PRE_LANDING_EVENTS = 50;
 
 /** Timestamp of the last page_view, GA event, or in-session user activity. */
 export function noteGaHit(now: number = Date.now()): void {
@@ -408,6 +416,7 @@ export function resetGaRuntimeForTests(): void {
   lastActivityCheckAt = 0;
   renewingSession = false;
   configuredMeasurementId = GA_MEASUREMENT_ID;
+  preLandingEvents = [];
   activePage = null;
   singleton = null;
   if (typeof window !== "undefined") {
@@ -481,6 +490,19 @@ function installGtagFunction(): void {
     target?: string | Date,
     params?: Record<string, unknown>,
   ) => {
+    if (
+      command === "event" &&
+      typeof target === "string" &&
+      target !== "page_view" &&
+      !getActivePage()
+    ) {
+      // No page_view yet in this document: hold the event so the landing
+      // page_view is the session's first hit. Released by dispatchPageView.
+      if (preLandingEvents.length < MAX_PRE_LANDING_EVENTS) {
+        preLandingEvents.push([target, params]);
+      }
+      return;
+    }
     if (command === "event" && typeof target === "string") recordGaEvent();
     if (
       command === "event" &&
@@ -499,6 +521,17 @@ function installGtagFunction(): void {
     else queueGtag(command);
   };
   window.gtag = gtag;
+}
+
+/** Queue held events right after the first page_view, with its page params. */
+function releasePreLandingEvents(): void {
+  if (!preLandingEvents.length) return;
+  const held = preLandingEvents;
+  preLandingEvents = [];
+  const page = getActivePage();
+  for (const [name, params] of held) {
+    queueGtag("event", name, withActivePageParams(name, params, page));
+  }
 }
 
 function flushPendingPageView(measurementId: string): void {
@@ -719,6 +752,7 @@ export function dispatchPageView(
     document.title = command.page_title;
   }
   queueGtag("event", "page_view", params);
+  releasePreLandingEvents();
   // Load gtag.js only after the page_view is queued so it is processed before
   // enhanced-measurement events from this startup.
   armGaScript(measurementId);
