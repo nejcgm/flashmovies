@@ -43,7 +43,6 @@ describe("continue watching history", () => {
     assert.match(home, /ContinueWatchingRow/);
     assert.match(row, /CONTINUE_WATCHING_TITLE/);
     assert.match(watch, /recordContinueWatchingInBrowser/);
-    assert.match(watch, /markStartedWatchingInBrowser/);
   });
 
   it("adds newest first, updates a rewatch, and caps the list at 20", () => {

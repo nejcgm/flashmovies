@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import {
   PWA_DISMISS_MS,
   PWA_INSTALL_COPY,
+  PWA_SHOW_IOS_INSTRUCTIONS_EVENT,
   acceptDeferredInstallPrompt,
   canShowPwaPrompt,
+  clearDeferredInstallPrompt,
   detectPwaPlatform,
   getDeferredInstallPrompt,
-  hasStartedWatching,
+  installMenuAction,
   isDismissActive,
   isStandaloneDisplay,
-  markStartedWatching,
-  noteVisit,
   onBeforeInstallPrompt,
   readDismissedAt,
   rememberDismiss,
   resetInstallPromptState,
   subscribeInstallPrompt,
   type KeyValueStorage,
+  requestIosInstallInstructions,
   type PwaPromptInput,
 } from "../../src/utils/pwaInstall.ts";
 
@@ -38,8 +40,6 @@ function memory(initial: Record<string, string> = {}): KeyValueStorage & {
 
 function promptInput(overrides: Partial<PwaPromptInput> = {}): PwaPromptInput {
   return {
-    visitCount: 1,
-    startedWatching: false,
     dismissedAt: null,
     now: 0,
     standalone: false,
@@ -54,63 +54,47 @@ describe("install prompt gating", () => {
     resetInstallPromptState();
   });
 
-  it("does not show on the first visit", () => {
+  it("shows on the first visit when Chromium has a deferred prompt", () => {
     const local = memory();
-    const visitCount = noteVisit(local, memory());
-    assert.equal(visitCount, 1);
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount })), null);
-  });
-
-  it("does not count a refresh in the same session as another visit", () => {
-    const local = memory();
-    const session = memory();
-    assert.equal(noteVisit(local, session), 1);
-    assert.equal(noteVisit(local, session), 1);
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount: 1 })), null);
-  });
-
-  it("shows on the second visit when Chromium has a deferred prompt", () => {
-    const local = memory();
-    noteVisit(local, memory());
-    const visitCount = noteVisit(local, memory());
-    assert.equal(visitCount, 2);
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount })), "chromium");
-  });
-
-  it("shows after the user starts watching, including on the first visit", () => {
-    const local = memory();
-    const visitCount = noteVisit(local, memory());
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount })), null);
-    markStartedWatching(local);
-    assert.equal(hasStartedWatching(local), true);
+    assert.equal(readDismissedAt(local), null);
     assert.equal(
-      canShowPwaPrompt(promptInput({ visitCount, startedWatching: true })),
+      canShowPwaPrompt(promptInput({ dismissedAt: readDismissedAt(local), now: Date.now() })),
       "chromium",
     );
   });
 
-  it("hides for 14 days after dismiss and shows again once that window ends", () => {
+  it("shows the iOS instructions on the first visit", () => {
+    assert.equal(
+      canShowPwaPrompt(promptInput({ platform: "ios", hasDeferredPrompt: false })),
+      "ios",
+    );
+  });
+
+  it("hides the banner for 3 days after dismiss and shows again once that window ends", () => {
     const local = memory();
     const dismissedAt = Date.UTC(2026, 0, 1);
     rememberDismiss(local, dismissedAt);
     assert.equal(readDismissedAt(local), dismissedAt);
+    assert.equal(PWA_DISMISS_MS, 3 * 24 * 60 * 60 * 1000);
     assert.equal(isDismissActive(dismissedAt, dismissedAt + PWA_DISMISS_MS - 1), true);
     assert.equal(isDismissActive(dismissedAt, dismissedAt + PWA_DISMISS_MS), false);
-    assert.equal(PWA_DISMISS_MS, 14 * 24 * 60 * 60 * 1000);
 
-    const base = promptInput({ visitCount: 3, dismissedAt });
+    const base = promptInput({ dismissedAt });
+    assert.equal(canShowPwaPrompt({ ...base, now: dismissedAt + 2 * 24 * 60 * 60 * 1000 }), null);
     assert.equal(canShowPwaPrompt({ ...base, now: dismissedAt + PWA_DISMISS_MS - 1 }), null);
     assert.equal(canShowPwaPrompt({ ...base, now: dismissedAt + PWA_DISMISS_MS }), "chromium");
+    assert.equal(
+      canShowPwaPrompt({ ...base, platform: "ios", now: dismissedAt + PWA_DISMISS_MS - 1 }),
+      null,
+    );
   });
 
   it("never shows when the app is already installed", () => {
     assert.equal(isStandaloneDisplay({ displayModeStandalone: true }), true);
     assert.equal(isStandaloneDisplay({ displayModeStandalone: false, navigatorStandalone: true }), true);
     assert.equal(isStandaloneDisplay({ displayModeStandalone: false, navigatorStandalone: false }), false);
-    assert.equal(
-      canShowPwaPrompt(promptInput({ visitCount: 4, startedWatching: true, standalone: true })),
-      null,
-    );
+    assert.equal(canShowPwaPrompt(promptInput({ standalone: true })), null);
+    assert.equal(canShowPwaPrompt(promptInput({ standalone: true, platform: "ios" })), null);
   });
 
   it("uses the iOS Share instructions variant without a deferred prompt", () => {
@@ -126,7 +110,7 @@ describe("install prompt gating", () => {
       }),
       "ios",
     );
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount: 2, platform: "ios", hasDeferredPrompt: false })), "ios");
+    assert.equal(canShowPwaPrompt(promptInput({ platform: "ios", hasDeferredPrompt: false })), "ios");
     assert.match(PWA_INSTALL_COPY.ios.body, /Share/);
     assert.match(PWA_INSTALL_COPY.ios.body, /Add to Home Screen/);
     assert.equal("accept" in PWA_INSTALL_COPY.ios, false);
@@ -135,14 +119,14 @@ describe("install prompt gating", () => {
   });
 
   it("does not show a Chromium prompt until beforeinstallprompt is captured", () => {
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount: 2, hasDeferredPrompt: false })), null);
+    assert.equal(canShowPwaPrompt(promptInput({ hasDeferredPrompt: false })), null);
     const chrome =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
     assert.equal(detectPwaPlatform({ userAgent: chrome, platform: "Win32", maxTouchPoints: 0 }), "chromium");
     const desktopSafari =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
     assert.equal(detectPwaPlatform({ userAgent: desktopSafari, platform: "MacIntel", maxTouchPoints: 0 }), "other");
-    assert.equal(canShowPwaPrompt(promptInput({ visitCount: 3, platform: "other" })), null);
+    assert.equal(canShowPwaPrompt(promptInput({ platform: "other" })), null);
   });
 
   it("stores the deferred prompt and reports the install choice", async () => {
@@ -186,5 +170,104 @@ describe("install prompt gating", () => {
       userChoice: Promise.resolve({ outcome: "accepted" }),
     });
     assert.equal(await acceptDeferredInstallPrompt(), "unavailable");
+  });
+
+  it("tells subscribers when the deferred prompt is used or cleared", async () => {
+    const seen: string[] = [];
+    subscribeInstallPrompt(() => seen.push(getDeferredInstallPrompt() ? "ready" : "gone"));
+    onBeforeInstallPrompt({
+      preventDefault() {},
+      async prompt() {},
+      userChoice: Promise.resolve({ outcome: "dismissed" }),
+    });
+    assert.equal(await acceptDeferredInstallPrompt(), "dismissed");
+    onBeforeInstallPrompt({
+      preventDefault() {},
+      async prompt() {},
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
+    clearDeferredInstallPrompt();
+    clearDeferredInstallPrompt();
+    assert.deepEqual(seen, ["ready", "gone", "ready", "gone"]);
+  });
+
+  it("calls prompt() synchronously so the click's user gesture still applies", () => {
+    let prompts = 0;
+    onBeforeInstallPrompt({
+      preventDefault() {},
+      async prompt() {
+        prompts += 1;
+      },
+      userChoice: Promise.resolve({ outcome: "accepted" }),
+    });
+    void acceptDeferredInstallPrompt();
+    assert.equal(prompts, 1);
+  });
+});
+
+describe("Install app menu entry", () => {
+  afterEach(() => {
+    resetInstallPromptState();
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it("still works after the banner was dismissed", () => {
+    const now = Date.UTC(2026, 10, 16);
+    const dismissed = promptInput({ dismissedAt: now - 60_000, now });
+    assert.equal(canShowPwaPrompt(dismissed), null);
+    assert.equal(installMenuAction(dismissed), "chromium");
+    assert.equal(installMenuAction({ ...dismissed, platform: "ios", hasDeferredPrompt: false }), "ios");
+  });
+
+  it("is hidden when running standalone", () => {
+    assert.equal(installMenuAction(promptInput({ standalone: true })), null);
+    assert.equal(
+      installMenuAction(promptInput({ standalone: true, platform: "ios", hasDeferredPrompt: false })),
+      null,
+    );
+  });
+
+  it("is hidden without an install path (Firefox, in-app browsers, Chromium before beforeinstallprompt)", () => {
+    const firefox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0";
+    const iosInApp =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/480.0]";
+    const iosChrome =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1";
+    for (const userAgent of [firefox, iosInApp, iosChrome]) {
+      const platform = detectPwaPlatform({ userAgent, platform: "", maxTouchPoints: 5 });
+      assert.equal(platform, "other", userAgent);
+      assert.equal(installMenuAction(promptInput({ platform, hasDeferredPrompt: false })), null);
+    }
+    assert.equal(installMenuAction(promptInput({ hasDeferredPrompt: false })), null);
+  });
+
+  it("on iOS asks the banner to open the Share instructions", () => {
+    const target = new EventTarget();
+    (globalThis as { window?: unknown }).window = target;
+    const fired: string[] = [];
+    target.addEventListener(PWA_SHOW_IOS_INSTRUCTIONS_EVENT, (event) => fired.push(event.type));
+    requestIosInstallInstructions();
+    assert.deepEqual(fired, [PWA_SHOW_IOS_INSTRUCTIONS_EVENT]);
+
+    const banner = readFileSync(
+      new URL("../../src/components/pwa/PwaInstallPrompt.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(banner, /addEventListener\(PWA_SHOW_IOS_INSTRUCTIONS_EVENT/);
+    // The menu opening ignores the dismiss cooldown and is tagged as source "menu".
+    assert.match(banner, /variant: "ios", source: "menu"/);
+  });
+
+  it("lives in the site menu with the Install app label", () => {
+    const menu = readFileSync(new URL("../../src/layout/menu/PageSelector.tsx", import.meta.url), "utf8");
+    const item = readFileSync(
+      new URL("../../src/components/pwa/InstallAppMenuItem.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(menu, /<InstallAppMenuItem/);
+    assert.match(menu, /installAction && \(/);
+    assert.match(item, /INSTALL_APP_MENU_LABEL = "Install app"/);
+    assert.match(item, /acceptDeferredInstallPrompt\(\)/);
+    assert.match(item, /requestIosInstallInstructions\(\)/);
   });
 });

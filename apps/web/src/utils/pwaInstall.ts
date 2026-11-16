@@ -3,13 +3,11 @@ export interface KeyValueStorage {
   setItem(key: string, value: string): void;
 }
 
-export const PWA_VISIT_COUNT_KEY = "fm_pwa_visit_count";
-export const PWA_VISIT_SESSION_KEY = "fm_pwa_visit_session";
 export const PWA_DISMISS_KEY = "fm_pwa_prompt_dismissed_at";
-export const PWA_WATCHED_KEY = "fm_pwa_started_watching";
-export const PWA_DISMISS_MS = 14 * 24 * 60 * 60 * 1000;
-export const PWA_WATCHED_EVENT = "flashmovies:watched";
+export const PWA_DISMISS_MS = 3 * 24 * 60 * 60 * 1000;
 export const PWA_INSTALLED_EVENT = "flashmovies:appinstalled";
+/** Menu asks the banner to show the iOS Share instructions, cooldown or not. */
+export const PWA_SHOW_IOS_INSTRUCTIONS_EVENT = "flashmovies:showiosinstall";
 
 export type PwaPlatform = "ios" | "chromium" | "other";
 export type PwaPromptVariant = "ios" | "chromium";
@@ -29,8 +27,6 @@ export const PWA_INSTALL_COPY = {
 } as const;
 
 export interface PwaPromptInput {
-  visitCount: number;
-  startedWatching: boolean;
   dismissedAt: number | null;
   now: number;
   standalone: boolean;
@@ -47,31 +43,6 @@ export interface BeforeInstallPromptEventLike {
 let deferredPrompt: BeforeInstallPromptEventLike | null = null;
 const promptListeners = new Set<() => void>();
 
-export function readVisitCount(storage: KeyValueStorage): number {
-  const value = Number(storage.getItem(PWA_VISIT_COUNT_KEY));
-  if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.floor(value);
-}
-
-export function noteVisit(local: KeyValueStorage, session: KeyValueStorage | null): number {
-  const current = readVisitCount(local);
-  if (session) {
-    try {
-      if (session.getItem(PWA_VISIT_SESSION_KEY) === "1") return current;
-      session.setItem(PWA_VISIT_SESSION_KEY, "1");
-    } catch {
-      // Count this call when session storage is blocked.
-    }
-  }
-  const next = current + 1;
-  try {
-    local.setItem(PWA_VISIT_COUNT_KEY, String(next));
-  } catch {
-    return current;
-  }
-  return next;
-}
-
 export function readDismissedAt(storage: KeyValueStorage): number | null {
   const raw = storage.getItem(PWA_DISMISS_KEY);
   if (!raw) return null;
@@ -87,14 +58,6 @@ export function rememberDismiss(storage: KeyValueStorage, now: number): void {
 export function isDismissActive(dismissedAt: number | null, now: number): boolean {
   if (dismissedAt === null || !Number.isFinite(dismissedAt) || !Number.isFinite(now)) return false;
   return now - dismissedAt < PWA_DISMISS_MS;
-}
-
-export function hasStartedWatching(storage: KeyValueStorage): boolean {
-  return storage.getItem(PWA_WATCHED_KEY) === "1";
-}
-
-export function markStartedWatching(storage: KeyValueStorage): void {
-  storage.setItem(PWA_WATCHED_KEY, "1");
 }
 
 export function detectPwaPlatform(input: {
@@ -123,15 +86,26 @@ export function isStandaloneDisplay(input: {
 }
 
 /**
- * Show only after a later visit or after playback starts.
+ * Auto banner, from the first visit.
  * Chromium needs a deferred beforeinstallprompt. iOS Safari gets instructions.
- * Standalone and a dismiss newer than 14 days stay hidden.
+ * Standalone and a dismiss newer than 3 days stay hidden.
  */
 export function canShowPwaPrompt(input: PwaPromptInput): PwaPromptVariant | null {
-  if (input.standalone) return null;
   if (isDismissActive(input.dismissedAt, input.now)) return null;
-  const eligible = input.visitCount >= 2 || input.startedWatching;
-  if (!eligible) return null;
+  return installMenuAction(input);
+}
+
+/**
+ * The menu's Install app entry. The dismiss cooldown does not apply here.
+ * Hidden when standalone, and when the browser has no install path yet
+ * (Firefox, in-app browsers, Chromium before beforeinstallprompt).
+ */
+export function installMenuAction(input: {
+  standalone: boolean;
+  platform: PwaPlatform;
+  hasDeferredPrompt: boolean;
+}): PwaPromptVariant | null {
+  if (input.standalone) return null;
   if (input.platform === "ios") return "ios";
   if (input.platform === "chromium" && input.hasDeferredPrompt) return "chromium";
   return null;
@@ -148,14 +122,20 @@ export function subscribeInstallPrompt(listener: () => void): () => void {
   };
 }
 
-export function onBeforeInstallPrompt(event: BeforeInstallPromptEventLike): void {
-  event.preventDefault();
-  deferredPrompt = event;
+function notifyInstallPrompt(): void {
   promptListeners.forEach((listener) => listener());
 }
 
+export function onBeforeInstallPrompt(event: BeforeInstallPromptEventLike): void {
+  event.preventDefault();
+  deferredPrompt = event;
+  notifyInstallPrompt();
+}
+
 export function clearDeferredInstallPrompt(): void {
+  if (!deferredPrompt) return;
   deferredPrompt = null;
+  notifyInstallPrompt();
 }
 
 export async function acceptDeferredInstallPrompt(): Promise<"accepted" | "dismissed" | "unavailable"> {
@@ -163,10 +143,14 @@ export async function acceptDeferredInstallPrompt(): Promise<"accepted" | "dismi
   if (!event) return "unavailable";
   deferredPrompt = null;
   try {
-    await event.prompt();
+    // prompt() is called before the first await, inside the click's user gesture.
+    const shown = event.prompt();
+    notifyInstallPrompt();
+    await shown;
     const choice = await event.userChoice;
     return choice.outcome === "accepted" ? "accepted" : "dismissed";
   } catch {
+    notifyInstallPrompt();
     return "unavailable";
   }
 }
@@ -193,13 +177,30 @@ export function browserSessionStorage(): KeyValueStorage | null {
   return browserStorage("sessionStorage");
 }
 
-export function markStartedWatchingInBrowser(): void {
-  const storage = browserLocalStorage();
-  if (!storage) return;
-  markStartedWatching(storage);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(PWA_WATCHED_EVENT));
+export function detectBrowserPwaPlatform(): PwaPlatform {
+  if (typeof navigator === "undefined") return "other";
+  return detectPwaPlatform({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+}
+
+export function isStandaloneInBrowser(): boolean {
+  try {
+    const displayMode = window.matchMedia?.("(display-mode: standalone)").matches === true;
+    const navigatorStandalone =
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    return isStandaloneDisplay({ displayModeStandalone: displayMode, navigatorStandalone });
+  } catch {
+    return false;
   }
+}
+
+/** Menu entry on iOS: open the Share instructions banner. */
+export function requestIosInstallInstructions(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(PWA_SHOW_IOS_INSTRUCTIONS_EVENT));
 }
 
 let captureInstalled = false;

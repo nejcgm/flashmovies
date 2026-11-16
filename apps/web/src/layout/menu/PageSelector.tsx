@@ -8,6 +8,10 @@ import { useAdTracker } from "../../context/AdTrackerContext";
 import { useProUpsell } from "../../context/ProUpsellContext";
 import { useUser } from "../../context/UserContext";
 import { ClickTypeEnum } from "../../interfaces/analytics/index.ts";
+import {
+  InstallAppMenuItem,
+  useInstallMenuAction,
+} from "../../components/pwa/InstallAppMenuItem";
 import type { ProUpsellReason } from "../../interfaces/analytics/index.ts";
 
 interface PageSelectorProps {
@@ -35,6 +39,7 @@ export function PageSelector({ onCancel }: PageSelectorProps) {
   const { openProUpsell } = useProUpsell();
   const { isPro, isLoading } = useUser();
   const highlightYear = new Date().getFullYear();
+  const installAction = useInstallMenuAction();
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -576,6 +581,32 @@ export function PageSelector({ onCancel }: PageSelectorProps) {
                 </div>
               </div>
               </section>
+
+              {installAction && (
+                <section className={`text-white ${sectionCardClass}`}>
+                  <div className="flex items-center gap-2 sm:gap-3">
+                    <svg
+                      className="h-6 w-6 shrink-0 text-[#F5C518]"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      role="presentation"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"
+                      />
+                    </svg>
+                    <InstallAppMenuItem
+                      action={installAction}
+                      className={menuPrimaryLinkClass}
+                      onDone={onCancel}
+                    />
+                  </div>
+                </section>
+              )}
               </div>
             </div>
 

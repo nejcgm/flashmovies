@@ -65,11 +65,23 @@ describe("pwa and continue watching analytics", () => {
     assert.equal(session.getItem(PWA_LAUNCH_SESSION_KEY), "1");
 
     assert.deepEqual(events, [
-      ["event", "pwa_prompt_shown", { prompt_variant: "ios" }],
-      ["event", "pwa_prompt_accepted", { prompt_variant: "chromium" }],
-      ["event", "pwa_prompt_dismissed", { prompt_variant: "ios" }],
+      ["event", "pwa_prompt_shown", { prompt_variant: "ios", prompt_source: "banner" }],
+      ["event", "pwa_prompt_accepted", { prompt_variant: "chromium", prompt_source: "banner" }],
+      ["event", "pwa_prompt_dismissed", { prompt_variant: "ios", prompt_source: "banner" }],
       ["event", "pwa_installed"],
       ["event", "pwa_launch"],
+    ]);
+  });
+
+  it("tags install prompt events from the menu with prompt_source menu", () => {
+    const events = installGtag();
+    assert.equal(trackPwaPromptShown("chromium", "menu"), true);
+    assert.equal(trackPwaPromptAccepted("chromium", "menu"), true);
+    assert.equal(trackPwaPromptDismissed("ios", "menu"), true);
+    assert.deepEqual(events, [
+      ["event", "pwa_prompt_shown", { prompt_variant: "chromium", prompt_source: "menu" }],
+      ["event", "pwa_prompt_accepted", { prompt_variant: "chromium", prompt_source: "menu" }],
+      ["event", "pwa_prompt_dismissed", { prompt_variant: "ios", prompt_source: "menu" }],
     ]);
   });
 

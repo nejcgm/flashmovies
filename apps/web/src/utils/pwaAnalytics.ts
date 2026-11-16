@@ -18,16 +18,28 @@ function gtag(...args: unknown[]): boolean {
   return true;
 }
 
-export function trackPwaPromptShown(variant: "chromium" | "ios"): boolean {
-  return gtag("event", PWA_PROMPT_SHOWN, { prompt_variant: variant });
+/** Where the install prompt came from: the auto banner or the menu's Install app entry. */
+export type PwaPromptSource = "banner" | "menu";
+
+export function trackPwaPromptShown(
+  variant: "chromium" | "ios",
+  source: PwaPromptSource = "banner",
+): boolean {
+  return gtag("event", PWA_PROMPT_SHOWN, { prompt_variant: variant, prompt_source: source });
 }
 
-export function trackPwaPromptAccepted(variant: "chromium" | "ios"): boolean {
-  return gtag("event", PWA_PROMPT_ACCEPTED, { prompt_variant: variant });
+export function trackPwaPromptAccepted(
+  variant: "chromium" | "ios",
+  source: PwaPromptSource = "banner",
+): boolean {
+  return gtag("event", PWA_PROMPT_ACCEPTED, { prompt_variant: variant, prompt_source: source });
 }
 
-export function trackPwaPromptDismissed(variant: "chromium" | "ios"): boolean {
-  return gtag("event", PWA_PROMPT_DISMISSED, { prompt_variant: variant });
+export function trackPwaPromptDismissed(
+  variant: "chromium" | "ios",
+  source: PwaPromptSource = "banner",
+): boolean {
+  return gtag("event", PWA_PROMPT_DISMISSED, { prompt_variant: variant, prompt_source: source });
 }
 
 export function trackPwaInstalled(): boolean {

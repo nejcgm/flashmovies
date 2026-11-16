@@ -2,18 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   PWA_INSTALL_COPY,
   PWA_INSTALLED_EVENT,
-  PWA_WATCHED_EVENT,
+  PWA_SHOW_IOS_INSTRUCTIONS_EVENT,
   acceptDeferredInstallPrompt,
   browserLocalStorage,
   browserSessionStorage,
   canShowPwaPrompt,
-  detectPwaPlatform,
+  detectBrowserPwaPlatform,
   getDeferredInstallPrompt,
-  hasStartedWatching,
-  isStandaloneDisplay,
-  noteVisit,
+  isStandaloneInBrowser,
   readDismissedAt,
-  readVisitCount,
   rememberDismiss,
   subscribeInstallPrompt,
   type PwaPromptVariant,
@@ -24,81 +21,81 @@ import {
   trackPwaPromptAccepted,
   trackPwaPromptDismissed,
   trackPwaPromptShown,
+  type PwaPromptSource,
 } from "../../utils/pwaAnalytics.ts";
 
-function standaloneNow(): boolean {
-  try {
-    const displayMode = window.matchMedia?.("(display-mode: standalone)").matches === true;
-    const navigatorStandalone =
-      (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    return isStandaloneDisplay({
-      displayModeStandalone: displayMode,
-      navigatorStandalone,
-    });
-  } catch {
-    return false;
-  }
+interface OpenPrompt {
+  variant: PwaPromptVariant;
+  source: PwaPromptSource;
+  /** New id per opening, so each one sends a single pwa_prompt_shown. */
+  id: number;
 }
 
+let nextPromptId = 1;
+
 export function PwaInstallPrompt() {
-  const [variant, setVariant] = useState<PwaPromptVariant | null>(null);
+  const [prompt, setPrompt] = useState<OpenPrompt | null>(null);
   const [pending, setPending] = useState(false);
-  const shownVariant = useRef<PwaPromptVariant | null>(null);
+  const shownId = useRef<number | null>(null);
 
   useEffect(() => {
     const local = browserLocalStorage();
     const session = browserSessionStorage();
     if (!local) return;
-    const standalone = standaloneNow();
+    const standalone = isStandaloneInBrowser();
     if (standalone) trackPwaLaunch(true, session);
-    noteVisit(local, session);
+    const platform = detectBrowserPwaPlatform();
 
     const sync = () => {
       const decision = canShowPwaPrompt({
-        visitCount: readVisitCount(local),
-        startedWatching: hasStartedWatching(local),
         dismissedAt: readDismissedAt(local),
         now: Date.now(),
         standalone,
-        platform: detectPwaPlatform({
-          userAgent: navigator.userAgent,
-          platform: navigator.platform,
-          maxTouchPoints: navigator.maxTouchPoints,
-        }),
+        platform,
         hasDeferredPrompt: getDeferredInstallPrompt() !== null,
       });
-      setVariant(decision);
+      setPrompt((prev) => {
+        // A prompt the user opened from the menu stays until they close it.
+        if (prev?.source === "menu") return prev;
+        if (!decision) return null;
+        if (prev && prev.variant === decision) return prev;
+        return { variant: decision, source: "banner", id: nextPromptId++ };
+      });
     };
 
     sync();
     const unsubscribe = subscribeInstallPrompt(sync);
-    const onWatched = () => sync();
+    const onShowIos = () => {
+      if (standalone || platform !== "ios") return;
+      setPrompt({ variant: "ios", source: "menu", id: nextPromptId++ });
+    };
     const onInstalled = () => {
       trackPwaInstalled();
-      setVariant(null);
+      setPrompt(null);
     };
-    window.addEventListener(PWA_WATCHED_EVENT, onWatched);
+    window.addEventListener(PWA_SHOW_IOS_INSTRUCTIONS_EVENT, onShowIos);
     window.addEventListener(PWA_INSTALLED_EVENT, onInstalled);
     return () => {
       unsubscribe();
-      window.removeEventListener(PWA_WATCHED_EVENT, onWatched);
+      window.removeEventListener(PWA_SHOW_IOS_INSTRUCTIONS_EVENT, onShowIos);
       window.removeEventListener(PWA_INSTALLED_EVENT, onInstalled);
     };
   }, []);
 
   useEffect(() => {
-    if (!variant || shownVariant.current === variant) return;
-    if (trackPwaPromptShown(variant)) shownVariant.current = variant;
-  }, [variant]);
+    if (!prompt || shownId.current === prompt.id) return;
+    if (trackPwaPromptShown(prompt.variant, prompt.source)) shownId.current = prompt.id;
+  }, [prompt]);
 
-  if (!variant) return null;
+  if (!prompt) return null;
+  const { variant, source } = prompt;
   const copy = PWA_INSTALL_COPY[variant];
 
   const onDismiss = () => {
     const local = browserLocalStorage();
     if (local) rememberDismiss(local, Date.now());
-    trackPwaPromptDismissed(variant);
-    setVariant(null);
+    trackPwaPromptDismissed(variant, source);
+    setPrompt(null);
   };
 
   const onAccept = () => {
@@ -106,13 +103,13 @@ export function PwaInstallPrompt() {
     setPending(true);
     void acceptDeferredInstallPrompt().then((outcome) => {
       if (outcome === "accepted") {
-        trackPwaPromptAccepted(variant);
-        setVariant(null);
+        trackPwaPromptAccepted(variant, source);
+        setPrompt(null);
       } else if (outcome === "dismissed") {
         const local = browserLocalStorage();
         if (local) rememberDismiss(local, Date.now());
-        trackPwaPromptDismissed(variant);
-        setVariant(null);
+        trackPwaPromptDismissed(variant, source);
+        setPrompt(null);
       }
       setPending(false);
     });
