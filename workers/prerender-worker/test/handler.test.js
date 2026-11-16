@@ -703,18 +703,20 @@ describe("worker request handling", () => {
     assert.match(html, /Browse movies by genre/);
     assert.match(html, /aria-label="Site menu"/);
     assert.match(html, /Popular titles/);
-    assert.match(html, /Spider-Man: Brand New Day/);
-    assert.match(html, /Hope/);
-    assert.match(html, /Animals/);
-    assert.match(html, /Digger/);
-    assert.match(html, /Matchbox the Movie/);
     assert.match(html, /Clayface/);
-    assert.match(html, /movie-info\?type=movie&amp;id=969681/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1058424/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1236045/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1248832/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1148365/);
+    assert.match(html, /Resident Evil/);
+    assert.match(html, /Hope/);
+    assert.match(html, /Verity/);
+    assert.match(html, /Wildwood/);
+    assert.match(html, /Heart of the Beast/);
+    assert.match(html, /The Dog Stars/);
     assert.match(html, /movie-info\?type=movie&amp;id=1400940/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1423191/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1058424/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1283515/);
+    assert.match(html, /movie-info\?type=movie&amp;id=791523/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1263337/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1384216/);
     assert.doesNotMatch(html, /Affiliate Site Verification/);
     assert.equal(first.headers.get("x-crawler-cache"), "MISS");
 
@@ -912,6 +914,6 @@ describe("worker request handling", () => {
 
   it("bumps CACHE_KEY_VERSION so similar-title HTML replaces cached crawler pages", () => {
     const toml = readFileSync(join(__dirname, "../wrangler.toml"), "utf8");
-    assert.match(toml, /CACHE_KEY_VERSION = "10"/);
+    assert.match(toml, /CACHE_KEY_VERSION = "11"/);
   });
 });

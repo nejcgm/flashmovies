@@ -8,14 +8,15 @@ import { popularTitleLinks, popularTitlesSection, POPULAR_TITLES } from "../src/
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const REFRESHED_IDS = [969681, 1058424, 1236045, 1248832, 1148365, 1400940];
+const REFRESHED_IDS = [1400940, 1423191, 1058424, 1283515, 791523, 1263337, 1384216];
 const REFRESHED_TITLES = [
-  "Spider-Man: Brand New Day",
-  "Hope",
-  "Animals",
-  "Digger",
-  "Matchbox the Movie",
   "Clayface",
+  "Resident Evil",
+  "Hope",
+  "Verity",
+  "Wildwood",
+  "Heart of the Beast",
+  "The Dog Stars",
 ];
 
 describe("popular titles chrome", () => {
@@ -26,7 +27,7 @@ describe("popular titles chrome", () => {
     );
     assert.deepEqual(
       popularTitleEntries.map((item) => item.type),
-      ["movie", "movie", "movie", "movie", "movie", "movie"],
+      REFRESHED_IDS.map(() => "movie"),
     );
     assert.deepEqual(
       popularTitleEntries.map((item) => item.title),
@@ -57,8 +58,15 @@ describe("popular titles chrome", () => {
     assert.deepEqual(section.links, links);
   });
 
+  it("drops the October titles that left the list", () => {
+    const hrefs = popularTitleLinks().map((link) => link.href);
+    for (const id of [969681, 1236045, 1248832, 1148365]) {
+      assert.ok(!hrefs.includes(`/movie-info?type=movie&id=${id}`), `id ${id} should be gone`);
+    }
+  });
+
   it("bumps the worker cache key with the title refresh", () => {
     const toml = readFileSync(join(__dirname, "../wrangler.toml"), "utf8");
-    assert.match(toml, /^CACHE_KEY_VERSION = "10"$/m);
+    assert.match(toml, /^CACHE_KEY_VERSION = "11"$/m);
   });
 });
