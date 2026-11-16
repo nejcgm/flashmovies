@@ -10,6 +10,7 @@ import {
   createPageViewModel,
   clearActivityThrottleForTests,
   dispatchPageView,
+  ensureGaConfig,
   fallbackPageTitle,
   noteGaHit,
   resetGaRuntimeForTests,
@@ -891,5 +892,88 @@ describe("withActivePageParams", () => {
         page_title: "Home",
       },
     );
+  });
+});
+
+describe("events before the first page_view", () => {
+  function browser(pathname: string, search: string): unknown[] {
+    const queued: unknown[] = [];
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname, search },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    target.document = {
+      title: "",
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    return queued;
+  }
+
+  function gtagFn(): (...args: unknown[]) => void {
+    const target = globalThis as typeof globalThis & { window: Window };
+    const fn = (target.window as Window & { gtag?: (...args: unknown[]) => void }).gtag;
+    assert.equal(typeof fn, "function");
+    return fn as (...args: unknown[]) => void;
+  }
+
+  it("holds an event sent while a detail page_view is pending and queues it right after that page_view", () => {
+    const queued = browser("/movie-info", "?type=movie&id=550");
+    ensureGaConfig("G-TEST");
+    gtagFn()("event", "pwa_launch");
+    gtagFn()("event", "continue_watching_shown", { count: 2 });
+    assert.equal(
+      (queued.filter(gtagWillRunCommand) as unknown[][]).filter((c) => c[0] === "event").length,
+      0,
+    );
+
+    const location = "https://flashmovies.xyz/movie-info?type=movie&id=550";
+    dispatchPageView({ page_title: "Fight Club (1999) — Flash Movies", page_location: location }, "G-TEST");
+
+    const events = (queued.filter(gtagWillRunCommand) as unknown[][]).filter((c) => c[0] === "event");
+    assert.deepEqual(
+      events.map((c) => c[1]),
+      ["page_view", "pwa_launch", "continue_watching_shown"],
+    );
+    assert.equal((events[0][2] as { landing_path?: string }).landing_path, "/movie-info");
+    assert.deepEqual(events[1][2], {
+      page_title: "Fight Club (1999) — Flash Movies",
+      page_location: location,
+    });
+    assert.deepEqual(events[2][2], {
+      count: 2,
+      page_title: "Fight Club (1999) — Flash Movies",
+      page_location: location,
+    });
+
+    gtagFn()("event", "view_item", { value: 1 });
+    const after = (queued.filter(gtagWillRunCommand) as unknown[][]).filter((c) => c[0] === "event");
+    assert.deepEqual(after.map((c) => c[1]), ["page_view", "pwa_launch", "continue_watching_shown", "view_item"]);
+  });
+
+  it("releases held events only once and caps how many it holds", () => {
+    const queued = browser("/", "");
+    ensureGaConfig("G-TEST");
+    for (let i = 0; i < 60; i += 1) gtagFn()("event", `early_${i}`);
+    dispatchPageView({ page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" }, "G-TEST");
+    dispatchPageView(
+      { page_title: "My Watchlist - Flash Movies", page_location: "https://flashmovies.xyz/watchlist" },
+      "G-TEST",
+    );
+    const names = (queued.filter(gtagWillRunCommand) as unknown[][])
+      .filter((c) => c[0] === "event")
+      .map((c) => c[1] as string);
+    assert.equal(names[0], "page_view");
+    assert.equal(names.filter((n) => n.startsWith("early_")).length, 50);
+    assert.equal(names.indexOf("early_0"), 1);
+    assert.equal(names.lastIndexOf("page_view"), 51);
   });
 });
