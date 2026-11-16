@@ -19,6 +19,13 @@ export interface PurchaseStorage {
   setItem(key: string, value: string): void;
 }
 
+/** Stripe test-mode Checkout session ids. They are never real revenue. */
+export const STRIPE_TEST_SESSION_PREFIX = "cs_test_";
+
+export function isStripeTestSession(sessionId: string): boolean {
+  return sessionId.startsWith(STRIPE_TEST_SESSION_PREFIX);
+}
+
 export function purchaseStorageKey(sessionId: string): string {
   return `${PURCHASE_STORAGE_PREFIX}${sessionId}`;
 }
@@ -159,13 +166,14 @@ export function hasRecordedPurchase(
  * as soon as the hit is accepted, and that history update aborts an
  * in-flight `fetch` collect. `begin_checkout` is not affected because the
  * Stripe redirect waits on the checkout request.
+ * Stripe test-mode sessions (`cs_test_…`) are skipped and not stored.
  */
 export function trackPurchase(
   sessionId: string,
   storage: PurchaseStorage | null = browserPurchaseStorage(),
   options?: PurchaseTrackOptions,
 ): boolean {
-  if (!sessionId) return false;
+  if (!sessionId || isStripeTestSession(sessionId)) return false;
   const key = purchaseStorageKey(sessionId);
   try {
     if (storage?.getItem(key)) return false;

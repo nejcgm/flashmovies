@@ -124,7 +124,7 @@ describe("purchase dedupe", () => {
   it("fires purchase once per session id and stores that id", () => {
     const events = installGtag();
     const storage = memoryStorage();
-    const sessionId = "cs_test_123";
+    const sessionId = "cs_live_123";
 
     assert.equal(trackPurchase(sessionId, storage), true);
     assert.equal(trackPurchase(sessionId, storage), false);

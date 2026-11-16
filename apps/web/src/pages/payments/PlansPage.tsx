@@ -10,6 +10,7 @@ import {
 } from "../../config/proCheckoutPaths";
 import {
   hasRecordedPurchase,
+  isStripeTestSession,
   trackBeginCheckout,
   trackCheckoutError,
   trackCheckoutRetry,
@@ -128,6 +129,13 @@ export function PlansPage() {
 
     const clearReturnParams = () => setSearchParams({}, { replace: true });
     if (!sessionId) {
+      clearReturnParams();
+      return;
+    }
+
+    // Stripe test-mode checkouts are not revenue: send no GA purchase,
+    // just drop session_id from the URL.
+    if (isStripeTestSession(sessionId)) {
       clearReturnParams();
       return;
     }

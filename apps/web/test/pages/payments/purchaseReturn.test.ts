@@ -10,6 +10,7 @@ import {
 import { normalizeInitialBrowserPath } from "../../../src/utils/urlPath.ts";
 import {
   hasRecordedPurchase,
+  isStripeTestSession,
   purchaseStorageKey,
   trackPurchase,
   type PurchaseStorage,
@@ -111,7 +112,7 @@ describe("purchase hit survives the return-url cleanup", () => {
     resetGaRuntimeForTests();
 
     const storage = memoryStorage();
-    const sessionId = "cs_test_return";
+    const sessionId = "cs_live_return";
     assert.equal(trackPurchase(sessionId, storage), false);
     assert.equal(hasRecordedPurchase(sessionId, storage), false);
     assert.equal(storage.getItem(purchaseStorageKey(sessionId)), null);
@@ -176,5 +177,62 @@ describe("purchase hit survives the return-url cleanup", () => {
       Object.prototype.hasOwnProperty.call(params, "in_app_browser"),
       false,
     );
+  });
+});
+
+describe("stripe test-mode purchases", () => {
+  function withGtag(): unknown[][] {
+    const calls: unknown[][] = [];
+    const target = globalThis as typeof globalThis & { window: Window };
+    target.window = {
+      gtag: (...args: unknown[]) => {
+        calls.push(args);
+      },
+    } as unknown as Window;
+    return calls;
+  }
+
+  it("recognises cs_test_ session ids only", () => {
+    assert.equal(isStripeTestSession("cs_test_a1b2c3"), true);
+    assert.equal(isStripeTestSession("cs_live_a1b2c3"), false);
+    assert.equal(isStripeTestSession("cs_a1b2c3"), false);
+    assert.equal(isStripeTestSession("xcs_test_a1b2c3"), false);
+    assert.equal(isStripeTestSession(""), false);
+  });
+
+  it("sends no GA purchase for a test session and leaves no dedupe key", () => {
+    const calls = withGtag();
+    const storage = memoryStorage();
+    const sessionId = "cs_test_a1b2c3";
+    let callbackRan = false;
+    assert.equal(
+      trackPurchase(sessionId, storage, {
+        eventCallback: () => {
+          callbackRan = true;
+        },
+      }),
+      false,
+    );
+    assert.equal(trackPurchase(sessionId, storage), false);
+    assert.equal(calls.length, 0);
+    assert.equal(callbackRan, false);
+    assert.equal(storage.values.size, 0);
+    assert.equal(hasRecordedPurchase(sessionId, storage), false);
+  });
+
+  it("still sends a live session purchase once after a test session", () => {
+    const calls = withGtag();
+    const storage = memoryStorage();
+    assert.equal(trackPurchase("cs_test_first", storage), false);
+    assert.equal(trackPurchase("cs_live_second", storage), true);
+    assert.equal(trackPurchase("cs_live_second", storage), false);
+    const purchases = calls.filter((call) => call[1] === "purchase");
+    assert.equal(purchases.length, 1);
+    assert.equal(
+      (purchases[0][2] as { transaction_id: string }).transaction_id,
+      "cs_live_second",
+    );
+    assert.equal(hasRecordedPurchase("cs_live_second", storage), true);
+    assert.equal(storage.getItem(purchaseStorageKey("cs_test_first")), null);
   });
 });
