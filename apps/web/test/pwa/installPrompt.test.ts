@@ -115,7 +115,8 @@ describe("install prompt gating", () => {
     assert.match(PWA_INSTALL_COPY.ios.body, /Add to Home Screen/);
     assert.equal("accept" in PWA_INSTALL_COPY.ios, false);
     assert.equal(PWA_INSTALL_COPY.chromium.accept, "Install");
-    assert.equal(PWA_INSTALL_COPY.chromium.dismiss, "Not now");
+    assert.equal("dismiss" in PWA_INSTALL_COPY.chromium, false);
+    assert.equal("dismiss" in PWA_INSTALL_COPY.ios, false);
   });
 
   it("does not show a Chromium prompt until beforeinstallprompt is captured", () => {
@@ -269,5 +270,36 @@ describe("Install app menu entry", () => {
     assert.match(item, /INSTALL_APP_MENU_LABEL = "Install app"/);
     assert.match(item, /acceptDeferredInstallPrompt\(\)/);
     assert.match(item, /requestIosInstallInstructions\(\)/);
+  });
+});
+
+describe("install banner close button", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+  it("uses the site's popup X in the top-right corner instead of Not now", () => {
+    const banner = read("../../src/components/pwa/PwaInstallPrompt.tsx");
+    const close = read("../../src/components/common/PopupCloseButton.tsx");
+    const upsell = read("../../src/components/pro/ProUpsellModal.tsx");
+    assert.doesNotMatch(banner, /Not now/);
+    assert.doesNotMatch(banner, /copy\.dismiss/);
+    assert.match(banner, /<PopupCloseButton onClick=\{onDismiss\} \/>/);
+    // Same component as the Pro upsell modal's X.
+    assert.match(upsell, /<PopupCloseButton onClick=\{onClose\} \/>/);
+    assert.match(close, /aria-label="Close"/);
+    assert.match(close, /absolute right-3 top-3/);
+    // The banner box is the positioning parent for the X.
+    assert.match(banner, /className="relative mx-auto/);
+    // Install stays for Chromium only.
+    assert.match(banner, /variant === "chromium" \?/);
+    assert.match(banner, /PWA_INSTALL_COPY\.chromium\.accept/);
+  });
+
+  it("closing remembers the 3-day dismiss and sends pwa_prompt_dismissed with its source", () => {
+    const banner = read("../../src/components/pwa/PwaInstallPrompt.tsx");
+    const start = banner.indexOf("const onDismiss = () => {");
+    const body = banner.slice(start, banner.indexOf("};", start));
+    assert.match(body, /rememberDismiss\(local, Date\.now\(\)\)/);
+    assert.match(body, /trackPwaPromptDismissed\(variant, source\)/);
+    assert.match(body, /setPrompt\(null\)/);
   });
 });

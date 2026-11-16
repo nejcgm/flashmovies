@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PopupCloseButton } from "../common/PopupCloseButton";
 import {
   PWA_INSTALL_COPY,
   PWA_INSTALLED_EVENT,
@@ -120,15 +121,16 @@ export function PwaInstallPrompt() {
       aria-labelledby="pwa-install-title"
       className="fixed inset-x-0 bottom-0 z-[80] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
     >
-      <div className="mx-auto flex w-full max-w-[1250px] flex-col gap-3 rounded-xl border border-[#f5c518] bg-[#1A1A1A] p-4 text-white shadow-lg shadow-black/40 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative mx-auto flex w-full max-w-[1250px] flex-col gap-3 rounded-xl border border-[#f5c518] bg-[#1A1A1A] p-4 pr-12 text-white shadow-lg shadow-black/40 sm:flex-row sm:items-center sm:justify-between">
+        <PopupCloseButton onClick={onDismiss} />
         <div className="min-w-0">
           <p id="pwa-install-title" className="font-roboto text-base font-bold text-[#f5c518] sm:text-lg">
             {copy.title}
           </p>
           <p className="mt-1 text-sm text-white/90">{copy.body}</p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          {variant === "chromium" ? (
+        {variant === "chromium" ? (
+          <div className="flex shrink-0 gap-2">
             <button
               type="button"
               onClick={onAccept}
@@ -137,15 +139,8 @@ export function PwaInstallPrompt() {
             >
               {PWA_INSTALL_COPY.chromium.accept}
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
-          >
-            {copy.dismiss}
-          </button>
-        </div>
+          </div>
+        ) : null}
       </div>
     </aside>
   );

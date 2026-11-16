@@ -17,12 +17,10 @@ export const PWA_INSTALL_COPY = {
     title: "Install Flash Movies",
     body: "Add Flash Movies to your home screen.",
     accept: "Install",
-    dismiss: "Not now",
   },
   ios: {
     title: "Add to Home Screen",
     body: "Tap Share, then Add to Home Screen.",
-    dismiss: "Not now",
   },
 } as const;
 
