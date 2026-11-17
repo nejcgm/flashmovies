@@ -12,7 +12,6 @@ import type {
   TmdbMediaDetails,
   TmdbProfileImage,
 } from "../../interfaces/tmdb/index.ts";
-import { useLocaleStorageList } from "../../utils/toLocaleStorageList.ts";
 import { mediaDisplayTitle, mediaYearSuffixSpaced } from "../../utils/mediaDisplayTitle";
 import { NotFoundPage } from "../not-found";
 import {
@@ -70,19 +69,6 @@ export function MovieInfoPage() {
   const [searchParams] = useSearchParams();
   const movieId: string | null = searchParams.get("id") as string | null;
   const type: string | null = searchParams.get("type") as string | null;
-
-  const [, addToLocaleStorageList] = useLocaleStorageList(
-    type as string,
-    `recentlyViewed${type}IdStorage`,
-    `recentlyViewed${type}Cache`,
-    20,
-  );
-
-  useEffect(() => {
-    if (movieId && type && !isBlockedMovie(movieId, type)) {
-      addToLocaleStorageList(type, movieId);
-    }
-  }, [movieId, type]);
 
   useEffect(() => {
     const report = (next: DetailStatus, title: string) => {

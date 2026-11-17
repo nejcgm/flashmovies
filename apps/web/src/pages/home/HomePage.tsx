@@ -10,7 +10,6 @@ import { Carousel } from "../../components/carousels/classic-carousel";
 import { HeroCarousel } from "../../components/carousels/hero-carousel";
 import { ActorCarousel } from "../../components/carousels/actor-carousel";
 import { Meta } from "../../SEO";
-import { useLocaleStorageList } from "../../utils/toLocaleStorageList.ts";
 import { ProPlansPromoStrip } from "../../components/common";
 import { PRO_PRICE } from "../../config/proCheckoutPaths";
 import type { MediaListItem } from "../../interfaces/media/index.ts";
@@ -104,19 +103,6 @@ export function HomePage() {
     loadHomeData();
   }, [heroPage, classicPage]);
 
-  const [recentMovies] = useLocaleStorageList(
-    `movie`,
-    `recentlyViewedmovieIdStorage`,
-    `recentlyViewedmovieCache`,
-    20
-  );
-  const [recentTvShows] = useLocaleStorageList(
-    `tv`,
-    `recentlyViewedtvIdStorage`,
-    `recentlyViewedtvCache`,
-    20
-  );
-
   return (
     <>
       <Meta />
@@ -168,22 +154,7 @@ export function HomePage() {
 
           <SectionDivider title="Movies" icon="movie" />
 
-          {recentMovies.length > 0 && (
-            <div className="mt-9 sm:mt-[42px]">
-              <Carousel
-                movies={recentMovies}
-                cardCount={20}
-                showTitle={`Recently Viewed Movies`}
-                type={"movie"}
-              />
-            </div>
-          )}
-
-          <div
-            className={`mt-9 ${
-              recentMovies.length > 0 ? "sm:mt-[64px]" : "sm:mt-[42px]"
-            }`}
-          >
+          <div className="mt-9 sm:mt-[42px]">
             <Carousel
               movies={trendingMovies}
               cardCount={20}
@@ -232,17 +203,6 @@ export function HomePage() {
           )}
 
           <SectionDivider title="TV Shows" icon="tv" />
-
-          {recentTvShows.length > 0 && (
-            <div className="mt-9 sm:mt-[64px]">
-              <Carousel
-                movies={recentTvShows}
-                cardCount={20}
-                showTitle={`Recently Viewed TV Shows`}
-                type={"tv"}
-              />
-            </div>
-          )}
 
           <div className="mt-9 sm:mt-[64px]">
             <Carousel

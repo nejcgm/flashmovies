@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   CONTINUE_WATCHING_KEY,
@@ -181,3 +181,39 @@ describe("continue watching history", () => {
     assert.equal(posterSrc("https://image.tmdb.org/t/p/w500/abc.jpg"), "https://image.tmdb.org/t/p/w500/abc.jpg");
   });
 });
+
+describe("homepage keeps Continue watching and drops Recently viewed", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+  it("has no Recently Viewed rows on the homepage", () => {
+    const home = read("../../src/pages/home/HomePage.tsx");
+    assert.doesNotMatch(home, /Recently Viewed/i);
+    assert.doesNotMatch(home, /recentlyViewed/);
+    assert.doesNotMatch(home, /useLocaleStorageList/);
+  });
+
+  it("shows Continue watching on top, before the Movies section", () => {
+    const home = read("../../src/pages/home/HomePage.tsx");
+    const row = home.indexOf("<ContinueWatchingRow");
+    const movies = home.indexOf('<SectionDivider title="Movies"');
+    assert.ok(row > 0 && movies > row);
+    assert.match(home, /<ContinueWatchingRow shownRef=\{continueWatchingShown\} \/>/);
+  });
+
+  it("no longer records recently viewed titles on detail pages", () => {
+    const info = read("../../src/pages/movie-info/MovieInfoPage.tsx");
+    assert.doesNotMatch(info, /recentlyViewed/);
+    assert.doesNotMatch(info, /useLocaleStorageList/);
+    assert.equal(
+      existsSync(new URL("../../src/utils/toLocaleStorageList.ts", import.meta.url)),
+      false,
+    );
+  });
+
+  it("keeps Continue watching on its own storage key", () => {
+    assert.equal(CONTINUE_WATCHING_KEY, "fm_continue_watching");
+    const util = read("../../src/utils/continueWatching.ts");
+    assert.doesNotMatch(util, /recentlyViewed|toLocaleStorageList/);
+  });
+});
+
