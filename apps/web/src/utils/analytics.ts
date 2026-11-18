@@ -30,6 +30,13 @@ export function isStripeTestSession(sessionId: string): boolean {
   return sessionId.startsWith(STRIPE_TEST_SESSION_PREFIX);
 }
 
+/** A live Stripe Checkout Session id. The API checks the same pattern. */
+export const LIVE_CHECKOUT_SESSION_ID = /^cs_live_[A-Za-z0-9]+$/;
+
+export function isLiveCheckoutSession(sessionId: string): boolean {
+  return LIVE_CHECKOUT_SESSION_ID.test(sessionId);
+}
+
 export function purchaseStorageKey(sessionId: string): string {
   return `${PURCHASE_STORAGE_PREFIX}${sessionId}`;
 }
@@ -150,6 +157,23 @@ export function trackCheckoutRetry(planCode: string, source: CheckoutSource) {
 export interface PurchaseTrackOptions {
   /** Called by gtag after the hit is handed to the transport. */
   eventCallback?: () => void;
+  /** Amount the API read from the paid Stripe session. Defaults to PRO_PRICE. */
+  value?: number | null;
+  /** ISO currency from the paid Stripe session. Defaults to USD. */
+  currency?: string | null;
+}
+
+/** Remembers a session the API said will never be reported from this browser. */
+export function markPurchaseRecorded(
+  sessionId: string,
+  storage: PurchaseStorage | null = browserPurchaseStorage(),
+): void {
+  if (!sessionId || !storage) return;
+  try {
+    storage.setItem(purchaseStorageKey(sessionId), "1");
+  } catch {
+    // Storage blocked: the API claim still stops a second purchase.
+  }
 }
 
 export function hasRecordedPurchase(
@@ -170,25 +194,32 @@ export function hasRecordedPurchase(
  * as soon as the hit is accepted, and that history update aborts an
  * in-flight `fetch` collect. `begin_checkout` is not affected because the
  * Stripe redirect waits on the checkout request.
- * Stripe test-mode sessions (`cs_test_…`) are skipped and not stored.
+ * Only live ids (`cs_live_` + letters/digits) are sent. Test-mode
+ * sessions and placeholders are skipped and not stored. Callers send this
+ * only after the API has verified the session is paid.
  */
 export function trackPurchase(
   sessionId: string,
   storage: PurchaseStorage | null = browserPurchaseStorage(),
   options?: PurchaseTrackOptions,
 ): boolean {
-  if (!sessionId || isStripeTestSession(sessionId)) return false;
+  if (!sessionId || !isLiveCheckoutSession(sessionId)) return false;
   const key = purchaseStorageKey(sessionId);
   try {
     if (storage?.getItem(key)) return false;
   } catch {
     // Storage can throw in private mode. Still try to send once.
   }
+  const value =
+    typeof options?.value === "number" && Number.isFinite(options.value)
+      ? options.value
+      : PRO_PRICE;
+  const currency = options?.currency?.toUpperCase() || "USD";
   const params: Record<string, unknown> = {
     transaction_id: sessionId,
-    value: PRO_PRICE,
-    currency: "USD",
-    items: [{ ...PRO_LIFETIME_ITEM }],
+    value,
+    currency,
+    items: [{ ...PRO_LIFETIME_ITEM, price: value }],
     transport_type: "beacon",
   };
   if (options?.eventCallback) params.event_callback = options.eventCallback;

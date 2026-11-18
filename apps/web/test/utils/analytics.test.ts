@@ -146,11 +146,11 @@ describe("purchase dedupe", () => {
   it("sends a new purchase for a different session id", () => {
     const events = installGtag();
     const storage = memoryStorage();
-    assert.equal(trackPurchase("cs_one", storage), true);
-    assert.equal(trackPurchase("cs_two", storage), true);
+    assert.equal(trackPurchase("cs_live_one", storage), true);
+    assert.equal(trackPurchase("cs_live_two", storage), true);
     assert.deepEqual(
       events.map((event) => (event[2] as { transaction_id: string }).transaction_id),
-      ["cs_one", "cs_two"],
+      ["cs_live_one", "cs_live_two"],
     );
   });
 
@@ -158,13 +158,13 @@ describe("purchase dedupe", () => {
     const target = globalThis as typeof globalThis & { window?: unknown };
     target.window = {};
     const storage = memoryStorage();
-    assert.equal(trackPurchase("cs_later", storage), false);
-    assert.equal(storage.getItem(purchaseStorageKey("cs_later")), null);
+    assert.equal(trackPurchase("cs_live_later", storage), false);
+    assert.equal(storage.getItem(purchaseStorageKey("cs_live_later")), null);
 
     const events = installGtag();
-    assert.equal(trackPurchase("cs_later", storage), true);
+    assert.equal(trackPurchase("cs_live_later", storage), true);
     assert.equal(events.length, 1);
-    assert.equal(trackPurchase("cs_later", storage), false);
+    assert.equal(trackPurchase("cs_live_later", storage), false);
     assert.equal(events.length, 1);
   });
 

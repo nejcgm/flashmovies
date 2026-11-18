@@ -4,7 +4,8 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { CreateCheckoutSessionDto } from '../dto/create-checkout-session.dto';
-import { mapCheckoutSession, mapPlans } from '../mappers/payments.mappers';
+import { VerifyCheckoutPurchaseDto } from '../dto/verify-checkout-purchase.dto';
+import { mapCheckoutSession, mapPlans, mapPurchaseVerification } from '../mappers/payments.mappers';
 import { PaymentsService } from '../services/payments.service';
 
 @Controller('public/payments')
@@ -24,5 +25,13 @@ export class PaymentsController {
   async createCheckoutSession(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCheckoutSessionDto) {
     const session = await this.paymentsService.createCheckoutSession(user.id, dto.planCode);
     return mapCheckoutSession(session.sessionId, session.url);
+  }
+
+  @Post('verify-purchase')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ short: { limit: 2, ttl: 1000 }, medium: { limit: 5, ttl: 60000 }, long: { limit: 20, ttl: 600000 } })
+  async verifyPurchase(@CurrentUser() user: AuthenticatedUser, @Body() dto: VerifyCheckoutPurchaseDto) {
+    const verification = await this.paymentsService.verifyCheckoutPurchase(user.id, dto.sessionId);
+    return mapPurchaseVerification(verification);
   }
 }

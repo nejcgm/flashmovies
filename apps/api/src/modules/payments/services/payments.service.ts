@@ -4,6 +4,12 @@ import Stripe from 'stripe';
 import { errorMessage, errorStack } from '../../../common/utils/error.util';
 import { UsersService } from '../../users/services/users.service';
 import { PaymentsRepository } from '../repositories/payments.repository';
+import {
+  PurchaseVerification,
+  checkPaidSessionForUser,
+  isLiveCheckoutSessionId,
+  rejectPurchase,
+} from '../purchase-verification';
 
 @Injectable()
 export class PaymentsService {
@@ -76,6 +82,33 @@ export class PaymentsService {
       sessionId: session.id,
       url: session.url,
     };
+  }
+
+  /**
+   * Called by the plans page on the Stripe success return. Confirms with Stripe that the
+   * session is complete and paid for this user, then claims it once, so GA gets one
+   * purchase per paid session no matter how often or where the return URL is opened.
+   */
+  async verifyCheckoutPurchase(userId: number, sessionId: string): Promise<PurchaseVerification> {
+    if (!isLiveCheckoutSessionId(sessionId)) return rejectPurchase('invalid_id');
+
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await this.stripe.checkout.sessions.retrieve(sessionId);
+    } catch (err) {
+      this.logger.warn(`Purchase verification: session ${sessionId} not retrievable: ${errorMessage(err)}`);
+      return rejectPurchase('not_found');
+    }
+
+    const verdict = checkPaidSessionForUser(session, userId);
+    if (!verdict.track) {
+      this.logger.log(`Purchase verification: session ${sessionId} rejected (${verdict.reason})`);
+      return verdict;
+    }
+
+    const claimed = await this.paymentsRepository.claimGaPurchase(session.id, userId);
+    if (!claimed) return rejectPurchase('already_tracked');
+    return verdict;
   }
 
   async handleWebhook(signature: string, rawBody: Buffer) {

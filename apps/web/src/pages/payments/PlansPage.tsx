@@ -10,7 +10,7 @@ import {
 } from "../../config/proCheckoutPaths";
 import {
   hasRecordedPurchase,
-  isStripeTestSession,
+  markPurchaseRecorded,
   trackBeginCheckout,
   trackCheckoutError,
   trackCheckoutRetry,
@@ -26,7 +26,10 @@ import { PaymentStatus, PlanCard } from "../../components/payments";
 import { Spinner } from "../../components";
 import { isAuthenticated } from "../../client/auth";
 import { getSubscriptionStatus } from "../../client/user";
-import { createCheckoutSession } from "../../client/payments";
+import {
+  createCheckoutSession,
+  verifyCheckoutPurchase,
+} from "../../client/payments";
 import { useUser } from "../../context/UserContext";
 import {
   CHECKOUT_RETRY_LABEL,
@@ -37,7 +40,11 @@ import {
   type PlansCheckoutKind,
   type PlansCheckoutState,
 } from "./plansCheckout";
-import { checkoutSessionIdFromSearch } from "./purchaseReturn";
+import {
+  checkoutSessionIdFromSearch,
+  checkoutSessionKind,
+  settleCheckoutReturn,
+} from "./purchaseReturn";
 
 export function PlansPage() {
   useEffect(() => {
@@ -60,6 +67,9 @@ export function PlansPage() {
     idlePlansCheckout()
   );
   const checkoutSession = useRef<PlansCheckoutState>(idlePlansCheckout());
+  // One verification + purchase per session id per page, even if the
+  // effect re-runs before the URL is cleared.
+  const settledReturn = useRef<string | null>(null);
   const autoCheckoutStarted = useRef(false);
   const paywallShown = useRef(false);
 
@@ -122,6 +132,14 @@ export function PlansPage() {
     const paymentSuccess = searchParams.get("payment") === "success";
     if (!sessionId && !paymentSuccess) return;
 
+    const clearReturnParams = () => setSearchParams({}, { replace: true });
+    if (sessionId && checkoutSessionKind(sessionId) === "invalid") {
+      // Not a Stripe session (e.g. a `...` placeholder): no success state,
+      // no purchase.
+      clearReturnParams();
+      return;
+    }
+
     setPaymentStatus({
       status: "success",
       message:
@@ -130,25 +148,22 @@ export function PlansPage() {
     setIsPro(true);
     refreshUser();
 
-    const clearReturnParams = () => setSearchParams({}, { replace: true });
     if (!sessionId) {
       clearReturnParams();
       return;
     }
+    if (settledReturn.current === sessionId) return;
+    settledReturn.current = sessionId;
 
-    // Stripe test-mode checkouts are not revenue: send no GA purchase,
-    // just drop session_id from the URL.
-    if (isStripeTestSession(sessionId)) {
-      clearReturnParams();
-      return;
-    }
-
-    // Leave session_id in the URL until gtag has accepted the beacon.
-    // Clearing it in this turn aborts the purchase collect.
-    const sent = trackPurchase(sessionId, undefined, {
-      eventCallback: clearReturnParams,
+    void settleCheckoutReturn(sessionId, {
+      isAuthenticated,
+      hasRecorded: (id) => hasRecordedPurchase(id),
+      markRecorded: (id) => markPurchaseRecorded(id),
+      verify: verifyCheckoutPurchase,
+      track: (transactionId, purchase) =>
+        trackPurchase(transactionId, undefined, purchase),
+      clear: clearReturnParams,
     });
-    if (!sent && hasRecordedPurchase(sessionId)) clearReturnParams();
   }, [searchParams, setSearchParams, refreshUser]);
 
   useEffect(() => {

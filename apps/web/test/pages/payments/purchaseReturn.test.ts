@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkoutSessionIdFromSearch } from "../../../src/pages/payments/purchaseReturn.ts";
+import {
+  checkoutSessionIdFromSearch,
+  checkoutSessionKind,
+  settleCheckoutReturn,
+  type PurchaseReturnDeps,
+} from "../../../src/pages/payments/purchaseReturn.ts";
+import type { PurchaseVerificationResponse } from "../../../src/interfaces/payments/index.ts";
 import { PRO_LIFETIME_ITEM } from "../../../src/utils/analytics.ts";
 import {
   dispatchPageView,
@@ -11,6 +17,7 @@ import { normalizeInitialBrowserPath } from "../../../src/utils/urlPath.ts";
 import {
   hasRecordedPurchase,
   isStripeTestSession,
+  markPurchaseRecorded,
   purchaseStorageKey,
   trackPurchase,
   type PurchaseStorage,
@@ -234,5 +241,208 @@ describe("stripe test-mode purchases", () => {
     );
     assert.equal(hasRecordedPurchase("cs_live_second", storage), true);
     assert.equal(storage.getItem(purchaseStorageKey("cs_test_first")), null);
+  });
+});
+
+describe("only live Stripe session ids count", () => {
+  it("accepts cs_live_ ids and nothing that merely looks like one", () => {
+    assert.equal(checkoutSessionKind("cs_live_a1B2c3D4"), "live");
+    assert.equal(checkoutSessionKind("cs_test_smoke_purchase_1"), "test");
+    for (const id of [
+      "...`",
+      "...",
+      "\u2026",
+      "hello",
+      "cs_live_",
+      "cs_live_a1b2?",
+      "cs_live_a1b2`",
+      "cs_live_a b",
+      "CS_LIVE_a1b2",
+      "cs_xxx",
+    ]) {
+      assert.equal(checkoutSessionKind(id), "invalid", id);
+    }
+  });
+
+  it("reads the placeholder ids GA saw, so the page can reject them", () => {
+    assert.equal(checkoutSessionIdFromSearch("?session_id=...%60"), "...`");
+    assert.equal(checkoutSessionKind("...`"), "invalid");
+  });
+
+  it("trackPurchase sends nothing for a placeholder or non-Stripe id", () => {
+    const calls: unknown[][] = [];
+    (globalThis as typeof globalThis & { window: Window }).window = {
+      gtag: (...args: unknown[]) => {
+        calls.push(args);
+      },
+    } as unknown as Window;
+    const storage = memoryStorage();
+    for (const id of ["...`", "...", "hello", "cs_live_"]) {
+      assert.equal(trackPurchase(id, storage), false, id);
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(storage.values.size, 0);
+  });
+});
+
+describe("purchase is sent only after the API verifies the session", () => {
+  const LIVE = "cs_live_a1B2c3D4e5F6";
+  const paid: PurchaseVerificationResponse = {
+    track: true,
+    reason: "paid",
+    transactionId: LIVE,
+    value: 6.99,
+    currency: "USD",
+  };
+
+  function harness(
+    verify: (id: string) => Promise<PurchaseVerificationResponse>,
+    opts: { authed?: boolean; recorded?: string[] } = {},
+  ) {
+    const log: string[] = [];
+    const tracked: { id: string; value: number | null; currency: string | null }[] = [];
+    const recorded = new Set(opts.recorded ?? []);
+    const deps: PurchaseReturnDeps = {
+      isAuthenticated: () => opts.authed ?? true,
+      hasRecorded: (id) => recorded.has(id),
+      markRecorded: (id) => {
+        recorded.add(id);
+        log.push("mark");
+      },
+      verify: async (id) => {
+        log.push("verify");
+        return verify(id);
+      },
+      track: (id, purchase) => {
+        log.push("track");
+        tracked.push({ id, value: purchase.value, currency: purchase.currency });
+        purchase.eventCallback();
+        return true;
+      },
+      clear: () => log.push("clear"),
+    };
+    return { deps, log, tracked, recorded };
+  }
+
+  it("waits for verification, then sends the server's id, value and currency", async () => {
+    let resolve!: (v: PurchaseVerificationResponse) => void;
+    const pending = new Promise<PurchaseVerificationResponse>((r) => {
+      resolve = r;
+    });
+    const h = harness(() => pending);
+    const done = settleCheckoutReturn(LIVE, h.deps);
+    await Promise.resolve();
+    assert.deepEqual(h.log, ["verify"]);
+    assert.equal(h.tracked.length, 0);
+    resolve({ ...paid, value: 6.99, currency: "EUR" });
+    assert.equal(await done, "sent");
+    assert.deepEqual(h.log, ["verify", "track", "clear"]);
+    assert.deepEqual(h.tracked, [{ id: LIVE, value: 6.99, currency: "EUR" }]);
+  });
+
+  it("never asks the API about placeholder, garbage or test ids", async () => {
+    for (const id of ["...`", "...", "hello", "cs_test_live_debug_1"]) {
+      const h = harness(async () => paid);
+      const outcome = await settleCheckoutReturn(id, h.deps);
+      assert.notEqual(outcome, "sent", id);
+      assert.deepEqual(h.log, ["clear"], id);
+    }
+  });
+
+  it("sends nothing when signed out or already recorded in this browser", async () => {
+    const out = harness(async () => paid, { authed: false });
+    assert.equal(await settleCheckoutReturn(LIVE, out.deps), "signed_out");
+    assert.deepEqual(out.log, ["clear"]);
+
+    const seen = harness(async () => paid, { recorded: [LIVE] });
+    assert.equal(await settleCheckoutReturn(LIVE, seen.deps), "already_recorded");
+    assert.deepEqual(seen.log, ["clear"]);
+  });
+
+  it("keeps session_id and sends nothing when verification fails", async () => {
+    const h = harness(async () => {
+      throw new Error("network");
+    });
+    assert.equal(await settleCheckoutReturn(LIVE, h.deps), "verify_failed");
+    assert.deepEqual(h.log, ["verify"]);
+  });
+
+  it("sends nothing for an unpaid or already-claimed session", async () => {
+    const unpaid = harness(async () => ({
+      track: false,
+      reason: "not_paid",
+      transactionId: null,
+      value: null,
+      currency: null,
+    }));
+    assert.equal(await settleCheckoutReturn(LIVE, unpaid.deps), "rejected");
+    assert.deepEqual(unpaid.log, ["verify", "clear"]);
+
+    const claimed = harness(async () => ({
+      track: false,
+      reason: "already_tracked",
+      transactionId: null,
+      value: null,
+      currency: null,
+    }));
+    assert.equal(await settleCheckoutReturn(LIVE, claimed.deps), "rejected");
+    assert.deepEqual(claimed.log, ["verify", "mark", "clear"]);
+    assert.equal(claimed.recorded.has(LIVE), true);
+  });
+
+  it("sends one purchase when the return is settled twice (effect re-run, second tab)", async () => {
+    const claims = new Set<string>();
+    const verify = async (id: string): Promise<PurchaseVerificationResponse> => {
+      if (claims.has(id)) {
+        return { track: false, reason: "already_tracked", transactionId: null, value: null, currency: null };
+      }
+      claims.add(id);
+      return paid;
+    };
+    const first = harness(verify);
+    const second = harness(verify);
+    const outcomes = await Promise.all([
+      settleCheckoutReturn(LIVE, first.deps),
+      settleCheckoutReturn(LIVE, second.deps),
+    ]);
+    assert.deepEqual(outcomes.sort(), ["rejected", "sent"]);
+    assert.equal(first.tracked.length + second.tracked.length, 1);
+  });
+});
+
+describe("purchase value and currency", () => {
+  it("uses the verified Stripe amount and currency, with the Pro price in USD as fallback", () => {
+    const calls: unknown[][] = [];
+    (globalThis as typeof globalThis & { window: Window }).window = {
+      gtag: (...args: unknown[]) => {
+        calls.push(args);
+      },
+    } as unknown as Window;
+    const storage = memoryStorage();
+    assert.equal(
+      trackPurchase("cs_live_eur1", storage, { value: 5.99, currency: "EUR" }),
+      true,
+    );
+    assert.equal(trackPurchase("cs_live_default1", storage), true);
+    const [eur, fallback] = calls.map(
+      (call) => call[2] as { value: number; currency: string; transaction_id: string },
+    );
+    assert.deepEqual(
+      [eur.transaction_id, eur.value, eur.currency],
+      ["cs_live_eur1", 5.99, "EUR"],
+    );
+    assert.deepEqual([fallback.value, fallback.currency], [6.99, "USD"]);
+  });
+
+  it("markPurchaseRecorded stores the dedupe key and survives blocked storage", () => {
+    const storage = memoryStorage();
+    markPurchaseRecorded("cs_live_mark1", storage);
+    assert.equal(hasRecordedPurchase("cs_live_mark1", storage), true);
+    markPurchaseRecorded("cs_live_mark2", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
   });
 });

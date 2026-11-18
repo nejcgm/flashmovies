@@ -1,4 +1,5 @@
 import { PlanRow } from '../interfaces/payments.interfaces';
+import { PurchaseVerification } from '../purchase-verification';
 
 export function mapPlan(plan: PlanRow) {
   return {
@@ -21,6 +22,16 @@ export function mapCheckoutSession(sessionId: string, url: string | null) {
   return {
     sessionId,
     url,
+  };
+}
+
+export function mapPurchaseVerification(verification: PurchaseVerification) {
+  return {
+    track: verification.track,
+    reason: verification.reason,
+    transactionId: verification.transactionId,
+    value: verification.value,
+    currency: verification.currency,
   };
 }
 
