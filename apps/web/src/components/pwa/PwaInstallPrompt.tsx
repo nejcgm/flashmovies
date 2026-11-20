@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { PopupCloseButton } from "../common/PopupCloseButton";
 import {
   PWA_INSTALL_COPY,
@@ -24,6 +25,7 @@ import {
   trackPwaPromptShown,
   type PwaPromptSource,
 } from "../../utils/pwaAnalytics.ts";
+import { isCheckoutPath } from "../../utils/checkoutPath.ts";
 
 interface OpenPrompt {
   variant: PwaPromptVariant;
@@ -35,6 +37,7 @@ interface OpenPrompt {
 let nextPromptId = 1;
 
 export function PwaInstallPrompt() {
+  const { pathname } = useLocation();
   const [prompt, setPrompt] = useState<OpenPrompt | null>(null);
   const [pending, setPending] = useState(false);
   const shownId = useRef<number | null>(null);
@@ -83,12 +86,18 @@ export function PwaInstallPrompt() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!prompt || shownId.current === prompt.id) return;
-    if (trackPwaPromptShown(prompt.variant, prompt.source)) shownId.current = prompt.id;
-  }, [prompt]);
+  // The automatic banner covers the plans CTA and the register button on
+  // phones. It waits until the user leaves the checkout path. The menu's
+  // Install app entry still opens it anywhere.
+  const hiddenOnCheckout =
+    prompt?.source === "banner" && isCheckoutPath(pathname);
 
-  if (!prompt) return null;
+  useEffect(() => {
+    if (!prompt || hiddenOnCheckout || shownId.current === prompt.id) return;
+    if (trackPwaPromptShown(prompt.variant, prompt.source)) shownId.current = prompt.id;
+  }, [prompt, hiddenOnCheckout]);
+
+  if (!prompt || hiddenOnCheckout) return null;
   const { variant, source } = prompt;
   const copy = PWA_INSTALL_COPY[variant];
 

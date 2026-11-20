@@ -38,6 +38,7 @@ export function StripeBuyButton({
         </div>
         <button
           onClick={handleCheckout}
+          data-checkout-cta
           className="w-full py-3 px-4 bg-[#f5c518] hover:bg-yellow-600 text-black 
                      font-semibold rounded-lg text-center transition-all duration-300"
         >
@@ -51,6 +52,7 @@ export function StripeBuyButton({
     <div className={className}>
       <button
         onClick={handleCheckout}
+        data-checkout-cta
         disabled={loading}
         className="w-full py-3 px-4 bg-[#f5c518] hover:bg-yellow-600 text-black 
                    font-semibold rounded-lg text-center transition-all duration-300
