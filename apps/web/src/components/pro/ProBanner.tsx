@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { trackPlanCtaClick } from '../../utils/analytics';
 import { Link, useLocation } from 'react-router-dom';
 import { ChessQueen } from 'lucide-react';
 import { useUser } from '../../context/UserContext';
@@ -103,6 +104,7 @@ export function ProBanner() {
           <div className={isSticky ? 'max-w-[1314px] mx-auto' : ''}>
             <Link
               to="/payments/plans"
+              onClick={() => trackPlanCtaClick({ location: 'pro_banner', cta: 'view_plans' })}
               className={`block bg-gradient-to-r from-[#1a1a1a] via-[#2a2a2a] to-[#1a1a1a] border border-[#f5c518]/30 hover:border-[#f5c518]/60 transition-colors ${
                 isSticky ? 'rounded-lg shadow-2xl shadow-[#f5c518]/10' : 'rounded-lg'
               }`}

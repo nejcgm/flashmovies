@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { trackPlanCtaClick } from '../../../utils/analytics';
 import { Rating } from "../../../components";
 import { useUser } from "../../../context/UserContext";
 import { useNavigate } from "react-router-dom";
@@ -56,6 +57,7 @@ export function ReviewCard({
                       prevValue === 250 ? ContentLength : 250
                     );
                   } else {
+                    trackPlanCtaClick({ location: 'review_card', cta: 'view_plans' });
                     navigate('/payments/plans');
                   }
                 }}

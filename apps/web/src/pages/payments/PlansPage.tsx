@@ -14,6 +14,8 @@ import {
   trackBeginCheckout,
   trackCheckoutError,
   trackCheckoutRetry,
+  trackPaywallShown,
+  trackPlanCtaClick,
   trackPlansAuthIntent,
   trackPurchase,
   trackViewItem,
@@ -59,6 +61,7 @@ export function PlansPage() {
   );
   const checkoutSession = useRef<PlansCheckoutState>(idlePlansCheckout());
   const autoCheckoutStarted = useRef(false);
+  const paywallShown = useRef(false);
 
   const runCheckout = (source: CheckoutSource, kind: PlansCheckoutKind) =>
     runPlansCheckout(checkoutSession, {
@@ -147,6 +150,12 @@ export function PlansPage() {
     });
     if (!sent && hasRecordedPurchase(sessionId)) clearReturnParams();
   }, [searchParams, setSearchParams, refreshUser]);
+
+  useEffect(() => {
+    if (loading || isPro || paywallShown.current) return;
+    paywallShown.current = true;
+    trackPaywallShown({ location: "plans_page" });
+  }, [loading, isPro]);
 
   const lifetimeFeatures = [
     { text: "No site ads, pop-ups, or ad redirects", included: true, emphasized: true },
@@ -285,6 +294,7 @@ export function PlansPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        trackPlanCtaClick({ location: "plans_page", cta: "get_pro" });
                         void runCheckout("logged_in", "initial");
                       }}
                       disabled={checkoutUi.pending}
@@ -307,7 +317,10 @@ export function PlansPage() {
                     to={`/auth/register?redirect=${PLANS_AUTO_CHECKOUT_REGISTER}`}
                     className="block w-full py-3 px-4 bg-[#f5c518] hover:bg-yellow-600 text-black 
                            font-semibold rounded-lg text-center transition-all duration-300"
-                    onClick={() => trackPlansAuthIntent("register")}
+                    onClick={() => {
+                      trackPlanCtaClick({ location: "plans_page", cta: "get_pro" });
+                      trackPlansAuthIntent("register");
+                    }}
                   >
                     Get Pro — ${PRO_PRICE.toFixed(2)} lifetime
                   </Link>
@@ -322,7 +335,10 @@ export function PlansPage() {
                     <Link
                       to={`/auth/login?redirect=${PLANS_AUTO_CHECKOUT_LOGIN}`}
                       className="text-[#f5c518] hover:underline"
-                      onClick={() => trackPlansAuthIntent("login")}
+                      onClick={() => {
+                        trackPlanCtaClick({ location: "plans_page", cta: "sign_in" });
+                        trackPlansAuthIntent("login");
+                      }}
                     >
                       Sign in
                     </Link>

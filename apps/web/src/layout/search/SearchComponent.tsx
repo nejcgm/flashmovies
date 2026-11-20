@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { trackPlanCtaClick } from "../../utils/analytics";
 import type { SearchResult } from "../../interfaces/tmdb/index.ts";
 import { ListItem } from "../../pages/list/components";
 import { fetchSearch } from "../../client/tmdb.js";
@@ -131,6 +132,7 @@ export function Search() {
           {!userLoading && !isPro && (
             <Link
               to="/payments/plans"
+              onClick={() => trackPlanCtaClick({ location: "header_go_pro", cta: "view_plans" })}
               aria-label="Go Pro — view plans and pricing"
               className="rounded-md border border-[#f5c518]/45 bg-black/50 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#f5c518] transition-colors hover:border-[#f5c518]/80 hover:bg-[#f5c518]/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5c518] sm:px-2.5 sm:py-1.5 sm:text-xs"
               title="Ad-free Pro — lifetime"

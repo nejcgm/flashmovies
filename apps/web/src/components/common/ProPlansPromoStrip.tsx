@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { trackPlanCtaClick } from '../../utils/analytics';
 import { useUser } from '../../context/UserContext';
 import { PRO_COMPARE_AT, PRO_PRICE } from '../../config/proCheckoutPaths';
 
@@ -29,7 +30,10 @@ export function ProPlansPromoStrip({
   return (
     <Link
       to="/payments/plans"
-      onClick={onClick}
+      onClick={() => {
+        trackPlanCtaClick({ location: 'promo_strip', cta: 'view_plans' });
+        onClick?.();
+      }}
       className={[linkBase, className].filter(Boolean).join(' ')}
     >
       <span

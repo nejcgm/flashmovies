@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { trackPlanCtaClick } from "../../utils/analytics";
 import { Link } from "react-router-dom";
 import {
   fetchSpecific,
@@ -143,6 +144,7 @@ export function HomePage() {
             <p className="text-center text-xs sm:text-sm px-3 text-gray-400 mt-4 sm:mt-8">
               <Link
                 to="/payments/plans"
+                onClick={() => trackPlanCtaClick({ location: "home_promo", cta: "view_plans" })}
                 className="text-[#f5c518] hover:underline font-medium"
               >
                 Tired of ads? Go Pro — ${PRO_PRICE.toFixed(2)} lifetime, no recurring fees →

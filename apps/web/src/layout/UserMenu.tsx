@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { trackPlanCtaClick } from "../utils/analytics";
 import { useNavigate } from "react-router-dom";
 import { useUser } from "../context/UserContext";
 
@@ -65,6 +66,7 @@ export function UserMenu() {
                 <button
                   onClick={() => {
                     setUserMenuOpen(false);
+                    trackPlanCtaClick({ location: "user_menu", cta: "view_plans" });
                     navigate('/payments/plans');
                   }}
                   className="w-full text-left px-4 py-2 text-[#F5C518] font-roboto text-[14px] hover:bg-white/10 flex items-center gap-2"

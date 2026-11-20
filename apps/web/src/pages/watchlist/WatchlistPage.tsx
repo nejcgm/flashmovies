@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { trackPaywallShown, trackPlanCtaClick } from "../../utils/analytics";
 import { Link } from "react-router-dom";
 import { fetchSpecific } from "../../client/tmdb";
 import { BackButton, Spinner } from "../../components";
@@ -42,6 +43,10 @@ export function WatchlistPage() {
       openProUpsell("watchlist");
     }
   }, [userLoading, isLoggedIn, openProUpsell]);
+
+  useEffect(() => {
+    if (!userLoading && !isPro) trackPaywallShown({ location: "watchlist_paywall" });
+  }, [userLoading, isPro]);
 
   useEffect(() => {
     if (!isReady || !isPro) {
@@ -204,6 +209,9 @@ export function WatchlistPage() {
             </p>
             <Link
               to="/payments/plans"
+              onClick={() =>
+                trackPlanCtaClick({ location: "watchlist_paywall", cta: "get_pro" })
+              }
               className="mt-5 inline-block rounded-lg bg-[#F5C518] px-5 py-2.5 font-semibold text-black transition-colors hover:bg-yellow-600"
             >
               Get Pro
