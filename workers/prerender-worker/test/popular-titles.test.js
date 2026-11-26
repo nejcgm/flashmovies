@@ -8,15 +8,14 @@ import { popularTitleLinks, popularTitlesSection, POPULAR_TITLES } from "../src/
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const REFRESHED_IDS = [1400940, 1423191, 1058424, 1283515, 791523, 1263337, 1384216];
+const REFRESHED_IDS = [1368337, 1423191, 1003596, 1263337, 1283515, 1400940];
 const REFRESHED_TITLES = [
-  "Clayface",
+  "The Odyssey",
   "Resident Evil",
-  "Hope",
-  "Verity",
-  "Wildwood",
+  "Avengers: Doomsday",
   "Heart of the Beast",
-  "The Dog Stars",
+  "Verity",
+  "Clayface",
 ];
 
 describe("popular titles chrome", () => {
@@ -58,9 +57,9 @@ describe("popular titles chrome", () => {
     assert.deepEqual(section.links, links);
   });
 
-  it("drops the October titles that left the list", () => {
+  it("drops the November titles that left the list", () => {
     const hrefs = popularTitleLinks().map((link) => link.href);
-    for (const id of [969681, 1236045, 1248832, 1148365]) {
+    for (const id of [1058424, 791523, 1384216]) {
       assert.ok(!hrefs.includes(`/movie-info?type=movie&id=${id}`), `id ${id} should be gone`);
     }
   });
