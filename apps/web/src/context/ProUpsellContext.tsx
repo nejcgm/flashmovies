@@ -9,6 +9,7 @@ import {
 import { ProUpsellModal } from "../components/pro";
 import type { ProUpsellReason } from '../interfaces/analytics/index.ts';
 import { useUser } from './UserContext';
+import { trackPaywallShown } from '../utils/analytics';
 
 const AD_UPSELL_SESSION_KEY = 'proUpsellAdShown';
 
@@ -40,6 +41,7 @@ export function ProUpsellProvider({ children }: { children: ReactNode }) {
       }
 
       setState({ open: true, reason });
+      trackPaywallShown({ location: 'upsell_modal', reason });
     },
     [isLoading, isPro],
   );
