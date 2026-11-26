@@ -12,6 +12,7 @@ import {
   dispatchPageView,
   ensureGaConfig,
   fallbackPageTitle,
+  installGtagFunction,
   noteGaHit,
   resetGaRuntimeForTests,
   gtagWillRunCommand,
@@ -432,10 +433,11 @@ describe("dispatchPageView", () => {
       commands.map((command) => command[0]),
       ["js", "config", "set", "event"],
     );
-    assert.equal(
-      (commands[1][2] as { send_page_view?: boolean }).send_page_view,
-      false,
-    );
+    assert.deepEqual(commands[1][2], {
+      send_page_view: false,
+      page_location: "https://flashmovies.xyz/",
+      page_title: HOME_PAGE_TITLE,
+    });
     assert.equal(commands[2][1], "user_properties");
     assert.deepEqual(commands[2][2], {
       first_referrer_host: "",
@@ -658,7 +660,7 @@ describe("dispatchPageView", () => {
     assert.equal(touch.first_referrer_host, "www.google.com");
   });
 
-  it("does not send an extra page_view while the user stays active past 30 minutes", () => {
+  it("activity within 29 minutes of the last collect does not send a page_view", () => {
     const queued: unknown[] = [];
     const windowListeners = new Map<string, Array<() => void>>();
     const target = globalThis as typeof globalThis & { window: Window; document: Document };
@@ -691,14 +693,121 @@ describe("dispatchPageView", () => {
         (command) => command[1] === "page_view",
       );
     const act = () => windowListeners.get("pointerdown")?.[0]?.();
-    for (let step = 0; step < 4; step += 1) {
-      noteGaHit(Date.now() - 10 * 60 * 1000);
+    noteGaHit(Date.now() - 10 * 60 * 1000);
+    clearActivityThrottleForTests();
+    act();
+    for (let burst = 0; burst < 5; burst += 1) act();
+    assert.equal(pageViews().length, 1);
+  });
+
+  it("renews after 29 minutes since the last collect even if the user kept scrolling", () => {
+    const queued: unknown[] = [];
+    const windowListeners = new Map<string, Array<() => void>>();
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      target.window = {
+        dataLayer: queued,
+        location: { origin: ORIGIN, pathname: "/", search: "" },
+        navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+        addEventListener(type: string, fn: () => void) {
+          const list = windowListeners.get(type) || [];
+          list.push(fn);
+          windowListeners.set(type, list);
+        },
+      } as unknown as Window;
+      target.document = {
+        title: HOME_PAGE_TITLE,
+        referrer: "",
+        createElement() {
+          return { addEventListener() {} };
+        },
+        head: { appendChild() {} },
+        addEventListener() {},
+      } as unknown as Document;
+      resetGaRuntimeForTests();
+      dispatchPageView(
+        { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+        "G-TEST",
+      );
+      const pageViews = () =>
+        (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+          (command) => command[1] === "page_view",
+        );
+      const act = () => windowListeners.get("pointerdown")?.[0]?.();
+
+      now += 10 * 60 * 1000;
       clearActivityThrottleForTests();
       act();
       assert.equal(pageViews().length, 1);
+
+      now += 10 * 60 * 1000;
+      clearActivityThrottleForTests();
+      act();
+      assert.equal(pageViews().length, 1);
+
+      // 30 minutes after the original page_view, with only local activity
+      // in between: GA's session has expired, so send a renewal page_view.
+      now += 10 * 60 * 1000 + 1;
+      clearActivityThrottleForTests();
+      act();
+      assert.equal(pageViews().length, 2);
+      assert.equal(
+        (pageViews()[1][2] as { landing_path?: string }).landing_path,
+        "/",
+      );
+    } finally {
+      Date.now = realNow;
     }
-    for (let burst = 0; burst < 5; burst += 1) act();
-    assert.equal(pageViews().length, 1);
+  });
+
+  it("restores the wrapper after gtag.js replaces window.gtag so a late event still renews the session", () => {
+    const queued: unknown[] = [];
+    const target = globalThis as typeof globalThis & { window: Window; document: Document };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    target.document = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+    dispatchPageView(
+      { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
+      "G-TEST",
+    );
+    const official = function officialGtag() {
+      queued.push(arguments);
+    };
+    (target.window as Window & { gtag: typeof official }).gtag = official;
+    installGtagFunction();
+    noteGaHit(Date.now() - 30 * 60 * 1000);
+    (target.window as Window & { gtag: (...args: unknown[]) => void }).gtag(
+      "event",
+      "user_engagement",
+    );
+    const events = (queued.filter(gtagWillRunCommand) as unknown[][]).filter(
+      (command) => command[0] === "event",
+    );
+    assert.deepEqual(
+      events.map((command) => command[1]),
+      ["page_view", "page_view", "user_engagement"],
+    );
+    assert.equal((events[1][2] as { landing_path?: string }).landing_path, "/");
+    assert.deepEqual(events[2][2], {
+      page_title: HOME_PAGE_TITLE,
+      page_location: "https://flashmovies.xyz/",
+    });
   });
 
   it("sends exactly one page_view when activity resumes after more than 29 minutes idle", () => {

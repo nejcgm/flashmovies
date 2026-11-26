@@ -483,8 +483,11 @@ const queueGtag = new Function(
   "window.dataLayer = window.dataLayer || []; window.dataLayer.push(arguments);",
 ) as (...parts: unknown[]) => void;
 
-function installGtagFunction(): void {
-  if (typeof window.gtag === "function") return;
+/**
+ * Always assign our wrapper. gtag.js replaces window.gtag on load, and
+ * that official function would skip session renewal and page params.
+ */
+export function installGtagFunction(): void {
   const gtag = (
     command: string,
     target?: string | Date,
@@ -585,7 +588,10 @@ function onUserActivity(measurementId: string): void {
     maybeRenewSession(measurementId);
     return;
   }
-  noteGaHit(now);
+  // "refresh" only throttles these checks. A scroll or click is not a GA
+  // collect, so lastGaHitAt stays at the last real hit. Otherwise a user
+  // who keeps scrolling past 30 minutes would miss the renewal page_view,
+  // and the next event would start a session with no landing page.
 }
 
 function bindPageHide(measurementId: string): void {
@@ -662,6 +668,7 @@ export function armGaScript(measurementId: string): void {
     const layer = dataLayer() as unknown as Pushable;
     suppressAutomaticHistoryPageViews(layer);
     startWebVitals();
+    installGtagFunction();
   });
   document.head.appendChild(script);
 }
@@ -720,10 +727,30 @@ export function ensureGaConfig(measurementId: string = GA_MEASUREMENT_ID): void 
   if (configured) return;
   configured = true;
   // `js` then `config` must be queued before the library runs. Page views are
-  // queued after this and before the script is inserted.
+  // queued after this and before the script is inserted. page_location on
+  // config means a session_start from config still has a landing page.
   queueGtag("js", new Date());
-  queueGtag("config", measurementId, { send_page_view: false });
+  queueGtag("config", measurementId, gaConfigParams());
   queueFirstTouchUserProperties();
+}
+
+function gaConfigParams(): Record<string, unknown> {
+  const params: Record<string, unknown> = { send_page_view: false };
+  if (typeof window === "undefined" || !window.location) return params;
+  const pathname = window.location.pathname || "/";
+  const search = window.location.search || "";
+  const origin = window.location.origin || "";
+  if (origin) {
+    params.page_location = toPageLocation(origin, pathname, search);
+    const title =
+      (typeof document !== "undefined" ? document.title.trim() : "") ||
+      fallbackPageTitle(pathname, search);
+    params.page_title = title;
+  }
+  const referrer =
+    typeof document !== "undefined" ? (document.referrer || "").trim() : "";
+  if (referrer) params.page_referrer = referrer;
+  return params;
 }
 
 export function dispatchPageView(
