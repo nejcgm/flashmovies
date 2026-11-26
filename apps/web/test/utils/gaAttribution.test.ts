@@ -160,7 +160,7 @@ describe("session idle", () => {
 
   it("refreshes an active session and throttles keep-alives, but still renews after idle", () => {
     const start = 1_000_000;
-    let lastHit = start;
+    const lastHit = start;
     let lastCheck = 0;
     for (let step = 1; step <= 2; step += 1) {
       const now = start + step * 10 * 60 * 1000;

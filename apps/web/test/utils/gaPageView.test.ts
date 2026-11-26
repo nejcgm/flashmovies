@@ -786,7 +786,9 @@ describe("dispatchPageView", () => {
       { page_title: HOME_PAGE_TITLE, page_location: "https://flashmovies.xyz/" },
       "G-TEST",
     );
+    // gtag.js pushes its `arguments` object, not an array.
     const official = function officialGtag() {
+      // eslint-disable-next-line prefer-rest-params -- must match gtag.js
       queued.push(arguments);
     };
     (target.window as Window & { gtag: typeof official }).gtag = official;
