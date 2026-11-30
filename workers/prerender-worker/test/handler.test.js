@@ -914,6 +914,6 @@ describe("worker request handling", () => {
 
   it("bumps CACHE_KEY_VERSION so similar-title HTML replaces cached crawler pages", () => {
     const toml = readFileSync(join(__dirname, "../wrangler.toml"), "utf8");
-    assert.match(toml, /CACHE_KEY_VERSION = "11"/);
+    assert.match(toml, /CACHE_KEY_VERSION = "12"/);
   });
 });

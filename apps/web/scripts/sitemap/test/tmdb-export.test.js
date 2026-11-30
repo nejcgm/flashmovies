@@ -40,10 +40,10 @@ describe("sitemap TMDB export", () => {
     assert.equal(personExportRowPasses({ id: 31, adult: true, popularity: 5 }, opts), false);
   });
 
-  it("raises catalog caps so info-only sitemaps stay near 50k locs", () => {
-    assert.equal(SITEMAP_MAX_MOVIES_DEFAULT, 32000);
-    assert.equal(SITEMAP_MAX_TV_DEFAULT, 10000);
-    assert.equal(SITEMAP_MAX_PEOPLE_DEFAULT, 7500);
+  it("caps the catalog to a priority set well under 50k locs", () => {
+    assert.equal(SITEMAP_MAX_MOVIES_DEFAULT, 1000);
+    assert.equal(SITEMAP_MAX_TV_DEFAULT, 300);
+    assert.equal(SITEMAP_MAX_PEOPLE_DEFAULT, 200);
 
     const year = new Date().getFullYear();
     const yearPages = Math.max(0, year - 2015 + 1) * 2;
@@ -53,10 +53,8 @@ describe("sitemap TMDB export", () => {
       SITEMAP_MAX_TV_DEFAULT +
       SITEMAP_MAX_PEOPLE_DEFAULT +
       listAndStatic;
-    assert.ok(
-      Math.abs(total - 50000) <= 2000,
-      `expected ~50k locs, got ${total}`,
-    );
+    assert.ok(total < 2000, `expected a priority set under 2k locs, got ${total}`);
+    assert.ok(listAndStatic > 50 && listAndStatic < 100);
   });
 
   it("selects top ids by popularity", () => {

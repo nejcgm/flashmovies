@@ -79,6 +79,30 @@ describe("sitemap deploy guard", () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /dist\/sitemaps\/static.xml: 1 URLs is fewer than live 2/);
     assert.match(result.message, /sync:sitemap-live/);
+    assert.match(result.message, /SITEMAP_GUARD_ALLOW_SHRINK=1/);
+  });
+
+  it("allows a smaller URL count when SITEMAP_GUARD_ALLOW_SHRINK is set", () => {
+    const result = compareSitemapFiles(
+      filesFor("2026-10-26", [{ ...home, lastmod: "2026-10-26" }]),
+      {
+        "sitemap.xml": indexXml([{ file: "static.xml", lastmod: "2026-10-01" }]),
+        "sitemaps/static.xml": urlsetXml([home, faq]),
+      },
+      { allowShrink: true },
+    );
+    assert.equal(result.ok, true);
+  });
+
+  it("still refuses an older lastmod when a shrink is allowed", () => {
+    const result = compareSitemapFiles(
+      filesFor("2026-09-02", [{ ...home, lastmod: "2026-09-02" }]),
+      filesFor("2026-10-01", [home, faq]),
+      { allowShrink: true },
+    );
+    assert.equal(result.ok, false);
+    assert.match(result.message, /older than live/);
+    assert.equal(/fewer than live/.test(result.message), false);
   });
 
   it("fails when a live child sitemap is missing from dist", () => {

@@ -18,6 +18,7 @@ import {
 import { tmdbImageUrl } from "./tmdb.js";
 import { isBlockedTitle, movieInfoCanonical } from "./routes.js";
 import { popularTitlesSection } from "./popular-titles.js";
+import { listPageHubSections } from "./hub-links.js";
 
 /**
  * @typedef {object} PageModel
@@ -185,6 +186,9 @@ function castNames(credits, limit = 8) {
 
 /** Same shape as the on-page credits carousel (up to 20 names). */
 export const CREDIT_LINKS_MAX = 20;
+
+/** Title links on list hubs. Two TMDB pages (20 each) fill this cap. */
+export const LIST_LINKS_MAX = 40;
 
 /**
  * Visible credit names. Linked when TMDB sent a person id, plain text otherwise.
@@ -437,7 +441,7 @@ export function listPage({ route, data, canonical, siteOrigin }) {
     formatListTitle(route.listTitle) ||
     `${route.type === "tv" ? "TV" : route.type === "person" ? "People" : "Movie"} list`;
   const results = Array.isArray(data?.results)
-    ? data.results.filter((item) => !isBlockedTitle(route.type, item.id)).slice(0, 20)
+    ? data.results.filter((item) => !isBlockedTitle(route.type, item.id)).slice(0, LIST_LINKS_MAX)
     : [];
   const description = listPageDescription({ route, listName, results });
   const firstImage =
@@ -446,7 +450,7 @@ export function listPage({ route, data, canonical, siteOrigin }) {
 
   const paragraphs = listPageParagraphs({ route, listName, results });
 
-  const links = results.slice(0, 20).map((item) => ({
+  const links = results.slice(0, LIST_LINKS_MAX).map((item) => ({
     href: `/movie-info?type=${route.type}&id=${item.id}`,
     text: mediaDisplayTitle(item),
   }));
@@ -490,6 +494,7 @@ export function listPage({ route, data, canonical, siteOrigin }) {
     heading: listName,
     paragraphs,
     links,
+    navSections: listPageHubSections(route),
     jsonLd,
   };
 }

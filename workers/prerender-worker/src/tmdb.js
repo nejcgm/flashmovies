@@ -140,17 +140,47 @@ export function tmdbListPath(type, search, filters = {}) {
   return path;
 }
 
+/** TMDB list pages are 20 results each; two pages fill LIST_LINKS_MAX. */
+export const LIST_FETCH_PAGES = 2;
+
 /**
  * @param {"movie" | "tv" | "person"} type
  * @param {string} search
  * @param {string} apiKey
  * @param {typeof fetch} fetchImpl
  * @param {import("./list-filters.js").ListFilters} [filters]
+ * @param {{ pages?: number }} [options]
  */
-export async function fetchTmdbList(type, search, apiKey, fetchImpl = fetch, filters = {}) {
+export async function fetchTmdbList(type, search, apiKey, fetchImpl = fetch, filters = {}, options = {}) {
   const path = tmdbListPath(type, search, filters);
   if (!path) return { status: 204, data: null };
+  const pages = options.pages ?? LIST_FETCH_PAGES;
   const joiner = path.includes("?") ? "&" : "?";
-  const response = await fetchTmdb(`${path}${joiner}page=1`, apiKey, fetchImpl);
-  return readJsonOrNull(response);
+  const results = [];
+  const seen = new Set();
+  let status = 204;
+  let firstData = null;
+
+  for (let page = 1; page <= pages; page += 1) {
+    const response = await fetchTmdb(`${path}${joiner}page=${page}`, apiKey, fetchImpl);
+    const payload = await readJsonOrNull(response);
+    if (!payload.data) {
+      if (page === 1) return payload;
+      break;
+    }
+    status = payload.status;
+    if (!firstData) firstData = payload.data;
+    const batch = Array.isArray(payload.data.results) ? payload.data.results : [];
+    for (const item of batch) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      results.push(item);
+    }
+    if (batch.length < 20) break;
+  }
+
+  return {
+    status,
+    data: firstData ? { ...firstData, results } : null,
+  };
 }
