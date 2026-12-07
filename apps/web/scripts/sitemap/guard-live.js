@@ -15,6 +15,8 @@ import { fetchSitemapBody } from "./lib/fetch-sitemap.js";
 import {
   childSitemapRefs,
   LIVE_SITEMAP_INDEX,
+  parseSitemapEntries,
+  sitemapLocKey,
   summarizeSitemap,
 } from "./lib/sitemap-xml.js";
 
@@ -45,15 +47,39 @@ export function isSitemapGuardAllowShrink(env = process.env) {
  */
 export function regressionReasons(label, dist, live, options = {}) {
   const reasons = [];
-  if (dist.urlCount < live.urlCount && !options.allowShrink) {
+  const shrunk = dist.urlCount < live.urlCount;
+  if (shrunk && !options.allowShrink) {
     reasons.push(`${label}: ${dist.urlCount} URLs is fewer than live ${live.urlCount}`);
   }
-  if (live.maxLastmod && (dist.maxLastmod || "") < live.maxLastmod) {
+  // A shrunk file cannot carry the newest live lastmod when the dropped URLs
+  // were the recently touched ones. Allowed only when every URL it keeps has
+  // a lastmod at least as new as live (see lastmodsKeptInSubset).
+  const subsetKeepsLastmods = shrunk && options.allowShrink && options.lastmodsKept === true;
+  if (!subsetKeepsLastmods && live.maxLastmod && (dist.maxLastmod || "") < live.maxLastmod) {
     reasons.push(
       `${label}: max lastmod ${dist.maxLastmod || "(none)"} is older than live ${live.maxLastmod}`,
     );
   }
   return reasons;
+}
+
+/**
+ * True when no URL kept in dist has an older lastmod than the same URL live.
+ * New URLs (not live) are fine. Used only for an intentional shrink.
+ * @param {string} distXml
+ * @param {string} liveXml
+ */
+export function lastmodsKeptInSubset(distXml, liveXml) {
+  const live = new Map();
+  for (const entry of parseSitemapEntries(liveXml)) {
+    live.set(sitemapLocKey(entry.loc), entry.lastmod || "");
+  }
+  for (const entry of parseSitemapEntries(distXml)) {
+    const previous = live.get(sitemapLocKey(entry.loc));
+    if (previous === undefined) continue;
+    if ((entry.lastmod || "") < previous) return false;
+  }
+  return true;
 }
 
 /**
@@ -146,7 +172,10 @@ export function compareSitemapFiles(distFiles, liveFiles, options = {}) {
         `dist/${child.relPath}`,
         summarizeSitemap(distXml),
         summarizeSitemap(liveXml),
-        { allowShrink: options.allowShrink },
+        {
+          allowShrink: options.allowShrink,
+          lastmodsKept: options.allowShrink ? lastmodsKeptInSubset(distXml, liveXml) : false,
+        },
       ),
     );
   }

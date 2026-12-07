@@ -105,6 +105,30 @@ describe("sitemap deploy guard", () => {
     assert.equal(/fewer than live/.test(result.message), false);
   });
 
+  it("allows a shrunk child whose kept URLs keep their live lastmod", () => {
+    const newer = { ...faq, lastmod: "2026-12-01" };
+    const result = compareSitemapFiles(
+      filesFor("2026-11-01", [{ ...home, lastmod: "2026-11-01" }]),
+      {
+        "sitemap.xml": indexXml([{ file: "static.xml", lastmod: "2026-11-01" }]),
+        "sitemaps/static.xml": urlsetXml([{ ...home, lastmod: "2026-11-01" }, newer]),
+      },
+      { allowShrink: true },
+    );
+    assert.equal(result.ok, true);
+  });
+
+  it("refuses a shrunk child without allow-shrink even when lastmods are kept", () => {
+    const result = compareSitemapFiles(
+      filesFor("2026-11-01", [{ ...home, lastmod: "2026-11-01" }]),
+      {
+        "sitemap.xml": indexXml([{ file: "static.xml", lastmod: "2026-11-01" }]),
+        "sitemaps/static.xml": urlsetXml([{ ...home, lastmod: "2026-11-01" }, { ...faq, lastmod: "2026-12-01" }]),
+      },
+    );
+    assert.equal(result.ok, false);
+  });
+
   it("fails when a live child sitemap is missing from dist", () => {
     const live = filesFor("2026-10-01", [home]);
     const result = compareSitemapFiles({ "sitemap.xml": live["sitemap.xml"] }, live);

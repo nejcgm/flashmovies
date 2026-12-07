@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  exportCatalogTooSmall,
   exportDateLabel,
   exportDownloadUrl,
   movieExportRowPasses,
@@ -69,5 +70,20 @@ describe("sitemap TMDB export", () => {
       ),
       [2, 3],
     );
+  });
+
+  it("accepts a full priority-cap export and still rejects a tiny one", () => {
+    const caps = {
+      maxMovies: SITEMAP_MAX_MOVIES_DEFAULT,
+      maxTv: SITEMAP_MAX_TV_DEFAULT,
+      maxPeople: SITEMAP_MAX_PEOPLE_DEFAULT,
+    };
+    assert.equal(exportCatalogTooSmall({ movies: 1000, tv: 300, people: 200 }, caps), false);
+    assert.equal(exportCatalogTooSmall({ movies: 999, tv: 300, people: 200 }, caps), true);
+    assert.equal(exportCatalogTooSmall({ movies: 1000, tv: 299, people: 200 }, caps), true);
+    assert.equal(exportCatalogTooSmall({ movies: 1000, tv: 300, people: 10 }, caps), true);
+    const legacy = { maxMovies: 32000, maxTv: 10000, maxPeople: 7500 };
+    assert.equal(exportCatalogTooSmall({ movies: 1000, tv: 499, people: 500 }, legacy), true);
+    assert.equal(exportCatalogTooSmall({ movies: 1000, tv: 500, people: 500 }, legacy), false);
   });
 });

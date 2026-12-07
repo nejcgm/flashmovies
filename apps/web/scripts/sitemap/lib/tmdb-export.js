@@ -242,7 +242,12 @@ export async function resolveCatalogIdsFromExports(options = {}) {
   const tvIds = topIdsByPopularity(tvEntries, maxTv);
   const personIds = topIdsByPopularity(personEntries, maxPeople);
 
-  if (movieIds.length < 1000 || tvIds.length < 500 || personIds.length < 500) {
+  if (
+    exportCatalogTooSmall(
+      { movies: movieIds.length, tv: tvIds.length, people: personIds.length },
+      { maxMovies, maxTv, maxPeople },
+    )
+  ) {
     throw new Error(
       `TMDB export produced too few ids (${movieIds.length} movies, ${tvIds.length} TV, ${personIds.length} people)`,
     );
@@ -269,6 +274,21 @@ export async function resolveCatalogIdsFromExports(options = {}) {
 function intEnv(name, fallback) {
   const raw = Number.parseInt(process.env[name] || "", 10);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+
+/**
+ * Sanity floor for an export read: at least 1000 movies, 500 TV and 500 people,
+ * or the whole cap when the cap is lower (priority-set caps are 1000/300/200).
+ *
+ * @param {{ movies: number, tv: number, people: number }} counts
+ * @param {{ maxMovies: number, maxTv: number, maxPeople: number }} caps
+ */
+export function exportCatalogTooSmall(counts, caps) {
+  return (
+    counts.movies < Math.min(1000, caps.maxMovies) ||
+    counts.tv < Math.min(500, caps.maxTv) ||
+    counts.people < Math.min(500, caps.maxPeople)
+  );
 }
 
 /**
