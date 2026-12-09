@@ -45,8 +45,11 @@ export interface PurchaseReturnDeps {
   wait?(ms: number): Promise<void>;
 }
 
-/** Two further attempts after a timeout, rate limit, 5xx, or `retry` verdict. */
-const PURCHASE_VERIFY_BACKOFF_MS = [250, 500];
+/**
+ * Gaps before the second and third verify. The route allows 2 requests per
+ * second, so the attempts land at 0s, 1s and 3s.
+ */
+const PURCHASE_VERIFY_BACKOFF_MS = [1000, 2000];
 
 function defaultWait(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -56,7 +59,8 @@ function defaultWait(ms: number): Promise<void> {
 
 /**
  * Retries only while Stripe (or the network) has not given a final answer.
- * The last attempt's verdict or error is returned to the caller.
+ * A 429 from the verify throttle is retried the same way. The last attempt's
+ * verdict or error is returned to the caller.
  */
 async function verifyWithRetry(
   sessionId: string,
@@ -126,7 +130,7 @@ export async function settleCheckoutReturn(
   try {
     verdict = await verifyWithRetry(sessionId, deps);
   } catch {
-    // Network failure or 5xx: keep session_id and do not write the dedupe key.
+    // Network failure, 429, or 5xx: keep session_id and do not write the dedupe key.
     return "verify_failed";
   }
 

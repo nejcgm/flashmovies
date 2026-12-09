@@ -373,6 +373,67 @@ describe("purchase is sent only after the API verifies the session", () => {
     assert.equal(h.log.includes("clear"), false);
   });
 
+  it("spaces verify retries inside the two-per-second limit", async () => {
+    const VERIFY_LIMIT = 2;
+    const VERIFY_WINDOW_MS = 1000;
+    const waits: number[] = [];
+    let marks = 0;
+    let clears = 0;
+    const deps: PurchaseReturnDeps = {
+      isAuthenticated: () => true,
+      hasRecorded: () => false,
+      markRecorded: () => {
+        marks += 1;
+      },
+      verify: async () => {
+        throw Object.assign(new Error("Too Many Requests"), {
+          response: { status: 429 },
+        });
+      },
+      track: () => false,
+      clear: () => {
+        clears += 1;
+      },
+      wait: async (ms: number) => {
+        waits.push(ms);
+      },
+    };
+    assert.equal(await settleCheckoutReturn(LIVE, deps), "verify_failed");
+    assert.deepEqual(waits, [1000, 2000]);
+    assert.equal(marks, 0);
+    assert.equal(clears, 0);
+
+    const times = [0];
+    for (const gap of waits) times.push((times.at(-1) ?? 0) + gap);
+    assert.deepEqual(times, [0, 1000, 3000]);
+    for (let i = 0; i < times.length; i += 1) {
+      const at = times[i] ?? 0;
+      const active = times.filter((t, j) => j <= i && at - t < VERIFY_WINDOW_MS).length;
+      assert.ok(
+        active <= VERIFY_LIMIT,
+        `attempt at ${at}ms overlaps ${active} calls inside ${VERIFY_WINDOW_MS}ms`,
+      );
+    }
+  });
+
+  it("retries a 429 instead of treating it as final", async () => {
+    let calls = 0;
+    const h = harness(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw Object.assign(new Error("Too Many Requests"), {
+          response: { status: 429 },
+        });
+      }
+      return paid;
+    });
+    assert.equal(await settleCheckoutReturn(LIVE, h.deps), "sent");
+    assert.equal(calls, 2);
+    assert.equal(h.recorded.has(LIVE), false);
+    assert.equal(h.log.includes("mark"), false);
+    assert.deepEqual(h.tracked, [{ id: LIVE, value: 6.99, currency: "USD" }]);
+  });
+
   it("keeps session_id and skips the dedupe key when verification is retryable", async () => {
     const h = harness(async () => ({
       track: false,
