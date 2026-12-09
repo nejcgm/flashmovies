@@ -1,4 +1,10 @@
-import { Injectable, BadRequestException, InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { errorMessage, errorStack } from '../../../common/utils/error.util';
@@ -8,6 +14,7 @@ import {
   PurchaseVerification,
   checkPaidSessionForUser,
   isLiveCheckoutSessionId,
+  isMissingCheckoutSession,
   rejectPurchase,
 } from '../purchase-verification';
 
@@ -96,8 +103,16 @@ export class PaymentsService {
     try {
       session = await this.stripe.checkout.sessions.retrieve(sessionId);
     } catch (err) {
-      this.logger.warn(`Purchase verification: session ${sessionId} not retrievable: ${errorMessage(err)}`);
-      return rejectPurchase('not_found');
+      if (isMissingCheckoutSession(err)) {
+        this.logger.warn(`Purchase verification: session ${sessionId} not found: ${errorMessage(err)}`);
+        return rejectPurchase('not_found');
+      }
+      // Timeouts, rate limits, connection, API and auth errors are not final.
+      // `not_found` makes the plans page drop session_id and skip the purchase.
+      this.logger.warn(
+        `Purchase verification: session ${sessionId} temporarily unavailable: ${errorMessage(err)}`,
+      );
+      throw new ServiceUnavailableException(rejectPurchase('retry'));
     }
 
     const verdict = checkPaidSessionForUser(session, userId);

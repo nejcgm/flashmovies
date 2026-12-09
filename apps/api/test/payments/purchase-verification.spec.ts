@@ -1,8 +1,11 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import Stripe from 'stripe';
 import {
   CheckoutSessionLike,
   checkPaidSessionForUser,
   isLiveCheckoutSessionId,
+  isMissingCheckoutSession,
 } from '../../src/modules/payments/purchase-verification';
 import { PaymentsService } from '../../src/modules/payments/services/payments.service';
 
@@ -108,8 +111,95 @@ describe('PaymentsService.verifyCheckoutPurchase', () => {
   });
 
   it('treats a session Stripe cannot find as not_found', async () => {
-    const { service, repo } = build(new Error('No such checkout.session'));
-    expect(await service.verifyCheckoutPurchase(42, LIVE_ID)).toMatchObject({ track: false, reason: 'not_found' });
+    for (const missing of [
+      new Stripe.errors.StripeInvalidRequestError({
+        message: 'No such checkout.session',
+        type: 'invalid_request_error',
+        code: 'resource_missing',
+        statusCode: 404,
+      }),
+      new Stripe.errors.StripeInvalidRequestError({
+        message: 'No such checkout.session',
+        type: 'invalid_request_error',
+        code: 'resource_missing',
+      }),
+      new Stripe.errors.StripeInvalidRequestError({
+        message: 'No such checkout.session',
+        type: 'invalid_request_error',
+        statusCode: 404,
+      }),
+    ]) {
+      expect(isMissingCheckoutSession(missing)).toBe(true);
+      const { service, repo } = build(missing);
+      expect(await service.verifyCheckoutPurchase(42, LIVE_ID)).toMatchObject({
+        track: false,
+        reason: 'not_found',
+      });
+      expect(repo.claimGaPurchase).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    [
+      'a timeout',
+      new Stripe.errors.StripeConnectionError({
+        message: 'Request aborted due to timeout being reached (80000ms)',
+      } as Stripe.StripeRawError),
+    ],
+    [
+      'a rate limit',
+      new Stripe.errors.StripeRateLimitError({
+        message: 'Too many requests',
+        type: 'rate_limit_error',
+        code: 'rate_limit',
+        statusCode: 429,
+      }),
+    ],
+    [
+      'an API error',
+      new Stripe.errors.StripeAPIError({
+        message: 'Stripe is unavailable',
+        type: 'api_error',
+        statusCode: 500,
+      }),
+    ],
+    [
+      'an auth error',
+      new Stripe.errors.StripeAuthenticationError({
+        message: 'Invalid API Key',
+        type: 'authentication_error',
+        statusCode: 401,
+      }),
+    ],
+    [
+      'a non-missing invalid request',
+      new Stripe.errors.StripeInvalidRequestError({
+        message: 'Invalid request',
+        type: 'invalid_request_error',
+        code: 'parameter_missing',
+        statusCode: 400,
+      }),
+    ],
+    ['an unknown failure', new Error('No such checkout.session')],
+  ])('returns a retryable error for %s and does not claim the session', async (_label, err) => {
+    expect(isMissingCheckoutSession(err)).toBe(false);
+    const { service, repo } = build(err);
+    const failure = await service.verifyCheckoutPurchase(42, LIVE_ID).then(
+      () => {
+        throw new Error('expected a retryable failure');
+      },
+      (caught: unknown) => caught,
+    );
+    expect(failure).toBeInstanceOf(ServiceUnavailableException);
+    const http = failure as ServiceUnavailableException;
+    expect(http.getStatus()).toBe(503);
+    expect(http.getResponse()).toEqual({
+      track: false,
+      reason: 'retry',
+      transactionId: null,
+      value: null,
+      currency: null,
+    });
     expect(repo.claimGaPurchase).not.toHaveBeenCalled();
   });
 });

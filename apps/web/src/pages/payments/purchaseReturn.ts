@@ -41,6 +41,42 @@ export interface PurchaseReturnDeps {
   ): boolean;
   /** Drops the Stripe return params from the URL. */
   clear(): void;
+  /** Pause between retryable verify attempts. Defaults to a short timer. */
+  wait?(ms: number): Promise<void>;
+}
+
+/** Two further attempts after a timeout, rate limit, 5xx, or `retry` verdict. */
+const PURCHASE_VERIFY_BACKOFF_MS = [250, 500];
+
+function defaultWait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Retries only while Stripe (or the network) has not given a final answer.
+ * The last attempt's verdict or error is returned to the caller.
+ */
+async function verifyWithRetry(
+  sessionId: string,
+  deps: PurchaseReturnDeps,
+): Promise<PurchaseVerificationResponse> {
+  const wait = deps.wait ?? defaultWait;
+  const lastAttempt = PURCHASE_VERIFY_BACKOFF_MS.length;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= lastAttempt; attempt += 1) {
+    try {
+      const verdict = await deps.verify(sessionId);
+      const retryable = verdict.reason === "retry" && attempt < lastAttempt;
+      if (!retryable) return verdict;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= lastAttempt) throw error;
+    }
+    await wait(PURCHASE_VERIFY_BACKOFF_MS[attempt] ?? 0);
+  }
+  throw lastError instanceof Error ? lastError : new Error("Purchase verification failed");
 }
 
 export type PurchaseReturnOutcome =
@@ -88,13 +124,15 @@ export async function settleCheckoutReturn(
 
   let verdict: PurchaseVerificationResponse;
   try {
-    verdict = await deps.verify(sessionId);
+    verdict = await verifyWithRetry(sessionId, deps);
   } catch {
-    // Network or API error: keep session_id so a reload can retry. No hit.
+    // Network failure or 5xx: keep session_id and do not write the dedupe key.
     return "verify_failed";
   }
 
   if (!verdict.track || !verdict.transactionId) {
+    // `retry` is not final. A later load of this URL can ask Stripe again.
+    if (verdict.reason === "retry") return "verify_failed";
     if (FINAL_REJECTIONS.has(verdict.reason)) deps.markRecorded(sessionId);
     deps.clear();
     return "rejected";

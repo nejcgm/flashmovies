@@ -9,6 +9,7 @@ export type PurchaseVerificationReason =
   | 'paid'
   | 'invalid_id'
   | 'not_found'
+  | 'retry'
   | 'test_mode'
   | 'not_paid'
   | 'other_user'
@@ -35,6 +36,20 @@ export interface PurchaseVerification {
 
 export function isLiveCheckoutSessionId(sessionId: unknown): sessionId is string {
   return typeof sessionId === 'string' && LIVE_CHECKOUT_SESSION_ID.test(sessionId);
+}
+
+/**
+ * True only when Stripe itself says this Checkout Session does not exist.
+ * `type` / `rawType` are what `StripeInvalidRequestError` sets; a timeout,
+ * rate limit, connection, API or auth error must not match.
+ */
+export function isMissingCheckoutSession(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const error = err as { type?: unknown; rawType?: unknown; code?: unknown; statusCode?: unknown };
+  const invalidRequest =
+    error.type === 'StripeInvalidRequestError' || error.rawType === 'invalid_request_error';
+  if (!invalidRequest) return false;
+  return error.code === 'resource_missing' || error.statusCode === 404;
 }
 
 export function rejectPurchase(reason: Exclude<PurchaseVerificationReason, 'paid'>): PurchaseVerification {

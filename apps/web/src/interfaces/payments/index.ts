@@ -7,6 +7,7 @@ export type PurchaseVerificationReason =
   | "paid"
   | "invalid_id"
   | "not_found"
+  | "retry"
   | "test_mode"
   | "not_paid"
   | "other_user"

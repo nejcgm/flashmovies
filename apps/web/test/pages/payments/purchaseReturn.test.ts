@@ -320,6 +320,9 @@ describe("purchase is sent only after the API verifies the session", () => {
         return true;
       },
       clear: () => log.push("clear"),
+      wait: async () => {
+        log.push("wait");
+      },
     };
     return { deps, log, tracked, recorded };
   }
@@ -364,7 +367,59 @@ describe("purchase is sent only after the API verifies the session", () => {
       throw new Error("network");
     });
     assert.equal(await settleCheckoutReturn(LIVE, h.deps), "verify_failed");
-    assert.deepEqual(h.log, ["verify"]);
+    assert.deepEqual(h.log, ["verify", "wait", "verify", "wait", "verify"]);
+    assert.equal(h.recorded.has(LIVE), false);
+    assert.equal(h.log.includes("mark"), false);
+    assert.equal(h.log.includes("clear"), false);
+  });
+
+  it("keeps session_id and skips the dedupe key when verification is retryable", async () => {
+    const h = harness(async () => ({
+      track: false,
+      reason: "retry",
+      transactionId: null,
+      value: null,
+      currency: null,
+    }));
+    assert.equal(await settleCheckoutReturn(LIVE, h.deps), "verify_failed");
+    assert.deepEqual(h.log, ["verify", "wait", "verify", "wait", "verify"]);
+    assert.equal(h.recorded.has(LIVE), false);
+    assert.equal(h.log.includes("mark"), false);
+    assert.equal(h.log.includes("clear"), false);
+  });
+
+  it("retries a retryable failure and then sends the paid purchase", async () => {
+    let calls = 0;
+    const h = harness(async () => {
+      calls += 1;
+      if (calls < 3) {
+        return {
+          track: false,
+          reason: "retry",
+          transactionId: null,
+          value: null,
+          currency: null,
+        };
+      }
+      return paid;
+    });
+    assert.equal(await settleCheckoutReturn(LIVE, h.deps), "sent");
+    assert.deepEqual(h.log, ["verify", "wait", "verify", "wait", "verify", "track", "clear"]);
+    assert.deepEqual(h.tracked, [{ id: LIVE, value: 6.99, currency: "USD" }]);
+    assert.equal(h.recorded.has(LIVE), false);
+  });
+
+  it("still records not_found and drops session_id", async () => {
+    const h = harness(async () => ({
+      track: false,
+      reason: "not_found",
+      transactionId: null,
+      value: null,
+      currency: null,
+    }));
+    assert.equal(await settleCheckoutReturn(LIVE, h.deps), "rejected");
+    assert.deepEqual(h.log, ["verify", "mark", "clear"]);
+    assert.equal(h.recorded.has(LIVE), true);
   });
 
   it("sends nothing for an unpaid or already-claimed session", async () => {
