@@ -11,6 +11,7 @@ import {
   renderHtml,
 } from "./html.js";
 import {
+  apexRedirectUrl,
   canonicalUrl,
   isFullMoviePath,
   isIndexNowKeyPath,
@@ -307,6 +308,13 @@ async function routeRequest(request, env, ctx, deps = {}) {
   const fetchImpl = deps.fetch || fetch;
   const cache = deps.cache || (typeof caches !== "undefined" ? caches.default : null);
   const url = new URL(request.url);
+
+  if (request.method === "GET" || request.method === "HEAD") {
+    const apex = apexRedirectUrl(url);
+    if (apex) {
+      return Response.redirect(apex, 301);
+    }
+  }
 
   // Before the blocked-bot 403 and crawler HTML. IndexNow (and any other
   // client) must receive the static key file from origin, unchanged.

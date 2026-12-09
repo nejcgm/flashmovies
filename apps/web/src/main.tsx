@@ -10,6 +10,11 @@ import { ProUpsellProvider } from './context/ProUpsellContext';
 import { HelmetProvider } from 'react-helmet-async';
 import { AdsterraRedirect } from "./components";
 import { normalizeInitialBrowserPath } from './utils/urlPath.ts';
+import { captureBeforeInstallPrompt } from './utils/pwaInstall.ts';
+import { registerServiceWorker } from './pwa/registerServiceWorker.ts';
+
+captureBeforeInstallPrompt();
+registerServiceWorker();
 
 function Root() {
   const adsterraConfig = getAdsterraConfig();

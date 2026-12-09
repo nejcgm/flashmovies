@@ -3,6 +3,7 @@ import { MoreInfo, VideoPlayer } from "../../../components/dialogs";
 import { InfoCta, LazyImage, Rating, VoteCount } from "../../../components";
 import { WatchlistHeartButton } from "../../../components/watchlist";
 import { useNavigate } from "react-router-dom";
+import { movieInfoPath } from "../../../utils/titleUrl.ts";
 
 const MoviePlaceholder = "/dark-mode-img-placeholder.png";
 const PersonPlaceholder = "/dark-mode-avatar-placeholder.png";
@@ -177,7 +178,7 @@ export function ListItem({
                     clickType: ClickTypeEnum.MOVIE_CARD,
                     isPro
                   }, incrementClick);
-                  navigate(`/movie-info?id=${movieId}&type=${type}`);
+                  navigate(movieInfoPath(type, movieId));
                   onCancel();
                 }}
                 className="inline-flex max-w-full min-w-0 items-start gap-x-1 text-left font-roboto text-[13px] font-semibold leading-snug text-white sm:text-[15px]"
@@ -200,7 +201,7 @@ export function ListItem({
                   clickType: ClickTypeEnum.MOVIE_CARD,
                   isPro
                 }, incrementClick);
-                navigate(`/movie-info?id=${movieId}&type=${type}`);
+                navigate(movieInfoPath(type, movieId));
                 onCancel();
               }}
               className="mt-1 w-full text-left font-roboto"
@@ -271,7 +272,7 @@ export function ListItem({
                     clickType: ClickTypeEnum.MOVIE_CARD,
                     isPro
                   }, incrementClick);
-                  navigate(`/movie-info?id=${movieId}&type=${type}`);
+                  navigate(movieInfoPath(type, movieId));
                   onCancel();
                 }}
                 className="inline-flex max-w-full min-w-0 items-start gap-x-1 text-left font-roboto text-[14px] font-semibold leading-snug text-white"
@@ -294,7 +295,7 @@ export function ListItem({
                   clickType: ClickTypeEnum.MOVIE_CARD,
                   isPro
                 }, incrementClick);
-                navigate(`/movie-info?id=${movieId}&type=${type}`);
+                navigate(movieInfoPath(type, movieId));
                 onCancel();
               }}
               className="mt-1 w-full text-left font-roboto"
@@ -342,7 +343,7 @@ export function ListItem({
               clickType: ClickTypeEnum.MOVIE_CARD,
               isPro
             }, incrementClick);
-            navigate(`/movie-info?id=${movieId}&type=${type}`);
+            navigate(movieInfoPath(type, movieId));
             onCancel();
           }}
           className={`${

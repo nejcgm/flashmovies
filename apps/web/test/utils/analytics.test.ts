@@ -7,6 +7,7 @@ import {
   purchaseStorageKey,
   trackBeginCheckout,
   trackCheckoutError,
+  trackCheckoutRetry,
   trackPlansAuthIntent,
   trackPurchase,
   trackSignUp,
@@ -123,7 +124,7 @@ describe("purchase dedupe", () => {
   it("fires purchase once per session id and stores that id", () => {
     const events = installGtag();
     const storage = memoryStorage();
-    const sessionId = "cs_test_123";
+    const sessionId = "cs_live_123";
 
     assert.equal(trackPurchase(sessionId, storage), true);
     assert.equal(trackPurchase(sessionId, storage), false);
@@ -137,6 +138,7 @@ describe("purchase dedupe", () => {
         value: 6.99,
         currency: "USD",
         items: [EXPECTED_ITEM],
+        transport_type: "beacon",
       },
     ]);
   });
@@ -144,11 +146,11 @@ describe("purchase dedupe", () => {
   it("sends a new purchase for a different session id", () => {
     const events = installGtag();
     const storage = memoryStorage();
-    assert.equal(trackPurchase("cs_one", storage), true);
-    assert.equal(trackPurchase("cs_two", storage), true);
+    assert.equal(trackPurchase("cs_live_one", storage), true);
+    assert.equal(trackPurchase("cs_live_two", storage), true);
     assert.deepEqual(
       events.map((event) => (event[2] as { transaction_id: string }).transaction_id),
-      ["cs_one", "cs_two"],
+      ["cs_live_one", "cs_live_two"],
     );
   });
 
@@ -156,13 +158,13 @@ describe("purchase dedupe", () => {
     const target = globalThis as typeof globalThis & { window?: unknown };
     target.window = {};
     const storage = memoryStorage();
-    assert.equal(trackPurchase("cs_later", storage), false);
-    assert.equal(storage.getItem(purchaseStorageKey("cs_later")), null);
+    assert.equal(trackPurchase("cs_live_later", storage), false);
+    assert.equal(storage.getItem(purchaseStorageKey("cs_live_later")), null);
 
     const events = installGtag();
-    assert.equal(trackPurchase("cs_later", storage), true);
+    assert.equal(trackPurchase("cs_live_later", storage), true);
     assert.equal(events.length, 1);
-    assert.equal(trackPurchase("cs_later", storage), false);
+    assert.equal(trackPurchase("cs_live_later", storage), false);
     assert.equal(events.length, 1);
   });
 
@@ -229,5 +231,23 @@ describe("checkout_error", () => {
     });
     assert.equal(details.error_message.length, 80);
     assert.equal(details.error_message.endsWith("..."), true);
+  });
+});
+
+describe("checkout_retry", () => {
+  it("sends the plan and the checkout source", () => {
+    const events = installGtag();
+    trackCheckoutRetry("pro_lifetime", "after_register");
+    assert.deepEqual(events, [
+      [
+        "event",
+        "checkout_retry",
+        {
+          event_category: "monetisation",
+          event_label: "pro_lifetime",
+          checkout_source: "after_register",
+        },
+      ],
+    ]);
   });
 });

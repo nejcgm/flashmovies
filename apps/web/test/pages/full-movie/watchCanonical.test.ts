@@ -10,15 +10,15 @@ describe("canonicalWatchUrl", () => {
         "/full-movie/",
         "?type=movie&id=550&utm_source=ig&utm_medium=social&fbclid=abc&gclid=xyz",
       ),
-      "https://flashmovies.xyz/full-movie?type=movie&id=550",
+      "https://flashmovies.xyz/movie-info?type=movie&id=550",
     );
     assert.equal(
       canonicalWatchUrl(
-        "https://flashmovies.xyz/",
+        "https://www.flashmovies.xyz/",
         "/FULL-MOVIE///",
         "?id=1396&type=tv&UTM_Campaign=spring&_ga=GA1.2.secret",
       ),
-      "https://flashmovies.xyz/FULL-MOVIE?id=1396&type=tv",
+      "https://flashmovies.xyz/movie-info?type=tv&id=1396",
     );
     assert.equal(
       canonicalWatchUrl("https://flashmovies.xyz", "/full-movie", ""),

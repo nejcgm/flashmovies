@@ -4,7 +4,9 @@
  * Compares https://flashmovies.xyz/sitemap.xml and each child sitemap to dist/.
  * Older max lastmod or fewer URLs refuses the deploy. A failed live fetch, a
  * live body that is not a <sitemapindex>, or an index with no child sitemap
- * refs fails closed. Set SITEMAP_GUARD_SKIP=1 to bypass.
+ * refs fails closed. Set SITEMAP_GUARD_SKIP=1 to bypass. Set
+ * SITEMAP_GUARD_ALLOW_SHRINK=1 to allow a smaller URL count (intentional
+ * priority-set shrink) while still failing on an older lastmod or a bad live fetch.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +15,8 @@ import { fetchSitemapBody } from "./lib/fetch-sitemap.js";
 import {
   childSitemapRefs,
   LIVE_SITEMAP_INDEX,
+  parseSitemapEntries,
+  sitemapLocKey,
   summarizeSitemap,
 } from "./lib/sitemap-xml.js";
 
@@ -30,21 +34,52 @@ export function isSitemapGuardSkip(env = process.env) {
 }
 
 /**
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function isSitemapGuardAllowShrink(env = process.env) {
+  return TRUTHY.has(String(env?.SITEMAP_GUARD_ALLOW_SHRINK || "").trim().toLowerCase());
+}
+
+/**
  * @param {string} label
  * @param {{ urlCount: number, maxLastmod: string }} dist
  * @param {{ urlCount: number, maxLastmod: string }} live
  */
-export function regressionReasons(label, dist, live) {
+export function regressionReasons(label, dist, live, options = {}) {
   const reasons = [];
-  if (dist.urlCount < live.urlCount) {
+  const shrunk = dist.urlCount < live.urlCount;
+  if (shrunk && !options.allowShrink) {
     reasons.push(`${label}: ${dist.urlCount} URLs is fewer than live ${live.urlCount}`);
   }
-  if (live.maxLastmod && (dist.maxLastmod || "") < live.maxLastmod) {
+  // A shrunk file cannot carry the newest live lastmod when the dropped URLs
+  // were the recently touched ones. Allowed only when every URL it keeps has
+  // a lastmod at least as new as live (see lastmodsKeptInSubset).
+  const subsetKeepsLastmods = shrunk && options.allowShrink && options.lastmodsKept === true;
+  if (!subsetKeepsLastmods && live.maxLastmod && (dist.maxLastmod || "") < live.maxLastmod) {
     reasons.push(
       `${label}: max lastmod ${dist.maxLastmod || "(none)"} is older than live ${live.maxLastmod}`,
     );
   }
   return reasons;
+}
+
+/**
+ * True when no URL kept in dist has an older lastmod than the same URL live.
+ * New URLs (not live) are fine. Used only for an intentional shrink.
+ * @param {string} distXml
+ * @param {string} liveXml
+ */
+export function lastmodsKeptInSubset(distXml, liveXml) {
+  const live = new Map();
+  for (const entry of parseSitemapEntries(liveXml)) {
+    live.set(sitemapLocKey(entry.loc), entry.lastmod || "");
+  }
+  for (const entry of parseSitemapEntries(distXml)) {
+    const previous = live.get(sitemapLocKey(entry.loc));
+    if (previous === undefined) continue;
+    if ((entry.lastmod || "") < previous) return false;
+  }
+  return true;
 }
 
 /**
@@ -59,7 +94,7 @@ export function guardFailureMessage(reasons, liveIndexUrl = LIVE_SITEMAP_INDEX) 
     `dist/ sitemaps would regress ${liveIndexUrl}.`,
     "Run `npm run sync:sitemap-live` after the build to copy the live sitemap into dist/ unchanged.",
     "`npm run deploy` runs build, then sync:sitemap-live, then the hosting deploy.",
-    "Set SITEMAP_GUARD_SKIP=1 to bypass this check.",
+    "Set SITEMAP_GUARD_ALLOW_SHRINK=1 to allow a smaller URL count, or SITEMAP_GUARD_SKIP=1 to bypass this check.",
   ].join("\n");
 }
 
@@ -108,6 +143,7 @@ export function compareSitemapFiles(distFiles, liveFiles, options = {}) {
         "dist/sitemap.xml",
         summarizeSitemap(distIndex),
         summarizeSitemap(liveIndex),
+        { allowShrink: options.allowShrink },
       ),
     );
   }
@@ -136,6 +172,10 @@ export function compareSitemapFiles(distFiles, liveFiles, options = {}) {
         `dist/${child.relPath}`,
         summarizeSitemap(distXml),
         summarizeSitemap(liveXml),
+        {
+          allowShrink: options.allowShrink,
+          lastmodsKept: options.allowShrink ? lastmodsKeptInSubset(distXml, liveXml) : false,
+        },
       ),
     );
   }
@@ -213,13 +253,22 @@ export async function runSitemapGuard(options = {}) {
     }
   }
 
-  const compared = compareSitemapFiles(distFiles, liveFiles, { liveErrors, liveIndexUrl });
+  const allowShrink = isSitemapGuardAllowShrink(env);
+  const compared = compareSitemapFiles(distFiles, liveFiles, {
+    liveErrors,
+    liveIndexUrl,
+    allowShrink,
+  });
   if (!compared.ok) {
     warn(compared.message);
     return { ok: false, message: compared.message, reasons: compared.reasons };
   }
 
-  log("Sitemap guard: dist sitemaps are not older or smaller than live.");
+  log(
+    allowShrink
+      ? "Sitemap guard: dist sitemaps are not older than live (URL shrink allowed)."
+      : "Sitemap guard: dist sitemaps are not older or smaller than live.",
+  );
   return { ok: true, message: "ok" };
 }
 

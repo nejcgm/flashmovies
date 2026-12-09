@@ -120,6 +120,43 @@ describe("worker request handling", () => {
     assert.equal(head.headers.get("x-robots-tag"), "noindex");
   });
 
+  it("301s http and www to the https apex before crawler HTML", async () => {
+    const fetchImpl = async () => {
+      throw new Error("non-canonical host must not be rendered");
+    };
+    const googlebot =
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+    const browser =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    const cases = [
+      [
+        "https://www.flashmovies.xyz/movie-info?type=movie&id=550",
+        "https://flashmovies.xyz/movie-info?type=movie&id=550",
+      ],
+      [
+        "http://flashmovies.xyz/movie-info?type=tv&id=1396",
+        "https://flashmovies.xyz/movie-info?type=tv&id=1396",
+      ],
+      [
+        "http://www.flashmovies.xyz/",
+        "https://flashmovies.xyz/",
+      ],
+    ];
+    for (const userAgent of [googlebot, browser]) {
+      for (const [from, to] of cases) {
+        const response = await handleRequest(
+          new Request(from, { headers: { "user-agent": userAgent } }),
+          env,
+          {},
+          { fetch: fetchImpl, cache: memoryCache() },
+        );
+        assert.equal(response.status, 301, from);
+        assert.equal(response.headers.get("location"), to, from);
+        assert.equal(response.headers.get("x-flash-crawler"), null, from);
+      }
+    }
+  });
+
   it("301s /sitemap.xml/ to /sitemap.xml without hitting origin or crawler HTML", async () => {
     const fetchImpl = async () => {
       throw new Error("trailing-slash sitemaps must not hit origin or TMDB");
@@ -327,7 +364,7 @@ describe("worker request handling", () => {
     assert.equal(response.status, 200);
     assert.notEqual(html, "Not Found");
     assert.match(html, /<title>Watch Fight Club \(1999\) Free Online — Flash Movies<\/title>/);
-    assert.match(html, /rel="canonical" href="https:\/\/flashmovies\.xyz\/full-movie\?type=movie&amp;id=550"/);
+    assert.match(html, /rel="canonical" href="https:\/\/flashmovies\.xyz\/movie-info\?type=movie&amp;id=550"/);
     assert.equal(response.headers.get("x-robots-tag"), "noindex");
     assert.match(html, /<meta name="robots" content="noindex, follow">/);
   });
@@ -666,17 +703,17 @@ describe("worker request handling", () => {
     assert.match(html, /Browse movies by genre/);
     assert.match(html, /aria-label="Site menu"/);
     assert.match(html, /Popular titles/);
-    assert.match(html, /Spider-Man: Brand New Day/);
-    assert.match(html, /Hope/);
-    assert.match(html, /Animals/);
-    assert.match(html, /Digger/);
-    assert.match(html, /Matchbox the Movie/);
+    assert.match(html, /The Odyssey/);
+    assert.match(html, /Resident Evil/);
+    assert.match(html, /Avengers: Doomsday/);
+    assert.match(html, /Heart of the Beast/);
+    assert.match(html, /Verity/);
     assert.match(html, /Clayface/);
-    assert.match(html, /movie-info\?type=movie&amp;id=969681/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1058424/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1236045/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1248832/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1148365/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1368337/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1423191/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1003596/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1263337/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1283515/);
     assert.match(html, /movie-info\?type=movie&amp;id=1400940/);
     assert.doesNotMatch(html, /Affiliate Site Verification/);
     assert.equal(first.headers.get("x-crawler-cache"), "MISS");
@@ -875,6 +912,6 @@ describe("worker request handling", () => {
 
   it("bumps CACHE_KEY_VERSION so similar-title HTML replaces cached crawler pages", () => {
     const toml = readFileSync(join(__dirname, "../wrangler.toml"), "utf8");
-    assert.match(toml, /CACHE_KEY_VERSION = "9"/);
+    assert.match(toml, /CACHE_KEY_VERSION = "13"/);
   });
 });

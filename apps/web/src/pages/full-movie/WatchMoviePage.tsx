@@ -20,6 +20,7 @@ import {
   seasonEpisodeForProvider,
 } from "./watchPlayback.ts";
 import { canonicalWatchUrl } from "./watchCanonical.ts";
+import { continueWatchingFromPlayback, recordContinueWatchingInBrowser } from "../../utils/continueWatching.ts";
 
 type DetailStatus = "loading" | "ready" | "not_found" | "error";
 
@@ -98,6 +99,18 @@ export function WatchMoviePage() {
     };
   }, [movieId, type, pathname, search, attempt]);
 
+  useEffect(() => {
+    if (status !== "ready" || !info || !movieId) return;
+    const entry = continueWatchingFromPlayback({
+      id: movieId,
+      type,
+      title: mediaDisplayTitle(info),
+      poster: info.poster_path,
+      watchedAt: Date.now(),
+    });
+    if (entry) recordContinueWatchingInBrowser(entry);
+  }, [status, info, movieId, type]);
+
   const buildFullUrl = useCallback(
     (
       baseUrl: string,
@@ -157,8 +170,20 @@ export function WatchMoviePage() {
 
   return (
     <>
-      {status === "loading" && <Meta robots="noindex, follow" robotsOnly />}
-      {status === "error" && <Meta title={neutralTitle} robots="noindex, follow" />}
+      {status === "loading" && (
+        <Meta
+          robots="noindex, follow"
+          robotsOnly
+          url={canonicalWatchUrl(window.location.origin, pathname, search)}
+        />
+      )}
+      {status === "error" && (
+        <Meta
+          title={neutralTitle}
+          robots="noindex, follow"
+          url={canonicalWatchUrl(window.location.origin, pathname, search)}
+        />
+      )}
       {info && status === "ready" && (
         <Meta
           robots="noindex, follow"

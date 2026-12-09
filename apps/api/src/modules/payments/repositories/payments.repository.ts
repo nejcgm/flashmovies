@@ -55,6 +55,18 @@ export class PaymentsRepository {
     return result.rows[0] ?? null;
   }
 
+  /** True only for the first caller for this session: one GA purchase per paid checkout. */
+  async claimGaPurchase(sessionId: string, userId: number): Promise<boolean> {
+    const result = await this.pool.query(
+      `INSERT INTO ga_purchase_claims (stripe_checkout_session_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (stripe_checkout_session_id) DO NOTHING
+       RETURNING stripe_checkout_session_id`,
+      [sessionId, userId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
   async findLookupId(category: string, code: string): Promise<number | null> {
     const result = await this.pool.query<{ id: number }>(
       'SELECT id FROM lookup_values WHERE category = $1 AND code = $2',

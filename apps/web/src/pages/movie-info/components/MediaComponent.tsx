@@ -6,6 +6,7 @@ import { VideoPlayer } from "../../../components/dialogs";
 import { VoteCount } from "../../../components";
 import { WatchlistHeartButton } from "../../../components/watchlist";
 import { useNavigate } from "react-router-dom";
+import { fullMoviePath } from "../../../utils/titleUrl.ts";
 import { ClickTypeEnum } from "../../../interfaces/analytics/index.ts";
 
 const MoviePlaceholder = "/dark-mode-img-placeholder.png";
@@ -52,7 +53,7 @@ export function MediaComponent({
       forceFire: true,
       isPro
     }, incrementClick);
-    navigate(`/full-movie?id=${movieId}&type=${type}`);
+    navigate(fullMoviePath(type, movieId));
   };
 
   return (

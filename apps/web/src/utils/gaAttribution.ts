@@ -148,9 +148,12 @@ export function shouldRenewGaSession(
 }
 
 /**
- * Activity keeps a live session alive. It sends a page_view only after the
- * gap since the last hit or keep-alive is past the idle limit. Keep-alives
- * are throttled; an already-expired session is not.
+ * Activity can trigger a renewal page_view after the gap since the last
+ * real GA hit (not since the last scroll or click) is past the idle limit.
+ * "refresh" only throttles these local checks — callers must not treat it
+ * as a hit, or a scrolling user would pass GA's 30-minute session timeout
+ * with no collect and the next event would start a session with no landing
+ * page. An already-expired session is not throttled.
  */
 export function sessionActivityEffect(
   now: number,

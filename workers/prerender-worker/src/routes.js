@@ -258,7 +258,34 @@ export function parseRoute(url) {
 }
 
 /**
+ * Googlebot was receiving 200 crawler HTML on http and www, while browsers
+ * are 301'd to https://flashmovies.xyz. One hop, query string preserved.
+ * Other hosts (workers.dev, localhost) are left alone.
+ * @param {URL} url
+ * @returns {string | null}
+ */
+export function apexRedirectUrl(url) {
+  const host = String(url.hostname || "").toLowerCase();
+  if (host !== "flashmovies.xyz" && host !== "www.flashmovies.xyz") return null;
+  if (url.protocol === "https:" && host === "flashmovies.xyz") return null;
+  return `https://flashmovies.xyz${url.pathname || "/"}${url.search || ""}`;
+}
+
+/**
+ * Indexable title URL. Watch pages canonicalize here so /full-movie does not
+ * compete as a second self-canonical copy of the same title.
+ * @param {string} origin
+ * @param {string} type
+ * @param {string} id
+ */
+export function movieInfoCanonical(origin, type, id) {
+  const base = String(origin || "").replace(/\/+$/, "");
+  return `${base}/movie-info?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
+}
+
+/**
  * Canonical URL on the production host, without `_escaped_fragment_`.
+ * Detail pages (including /full-movie) canonicalize to /movie-info?type&id.
  * @param {URL} requestUrl
  * @param {string} siteOrigin
  */
@@ -271,7 +298,10 @@ export function canonicalUrl(requestUrl, siteOrigin) {
   if (DETAIL_PATHS.has(path) && params.has("type") && params.has("id")) {
     const type = params.get("type");
     const id = params.get("id");
-    return `${origin}${path}?type=${encodeURIComponent(type || "")}&id=${encodeURIComponent(id || "")}`;
+    // /full-movie is noindex and near-duplicates /movie-info. A self-canonical
+    // on the watch URL tells Google the copy it must not index is the preferred
+    // URL, which drops the title cluster.
+    return movieInfoCanonical(origin, type || "", id || "");
   }
 
   if (LIST_PATHS.has(path)) {

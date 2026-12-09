@@ -12,12 +12,15 @@ const EXPORT_BASE = "https://files.tmdb.org/p/exports";
 /** @typedef {{ id: number, popularity: number }} ExportEntry */
 
 /**
- * Catalog caps after dropping /full-movie watch sitemaps.
- * List/static files add ~77 locs, so 32k + 10k + 7.5k ≈ 49.6k total.
+ * Priority-set caps. A 49k near-duplicate TMDB catalog on a new domain
+ * is discovered but not crawled; keep the sitemap close to the titles
+ * the crawler can actually reach from the homepage and list hubs.
+ * Override with SITEMAP_MAX_MOVIES / SITEMAP_MAX_TV / SITEMAP_MAX_PEOPLE.
+ * List/static files add ~77 locs.
  */
-export const SITEMAP_MAX_MOVIES_DEFAULT = 32000;
-export const SITEMAP_MAX_TV_DEFAULT = 10000;
-export const SITEMAP_MAX_PEOPLE_DEFAULT = 7500;
+export const SITEMAP_MAX_MOVIES_DEFAULT = 1000;
+export const SITEMAP_MAX_TV_DEFAULT = 300;
+export const SITEMAP_MAX_PEOPLE_DEFAULT = 200;
 
 /**
  * @param {Date} [date]
@@ -196,9 +199,9 @@ async function resolveExportFile(kind, options = {}) {
  * Phase 1 catalog ids from TMDB daily exports (popularity-ranked, capped).
  *
  * Env:
- * - SITEMAP_MAX_MOVIES (default 32000)
- * - SITEMAP_MAX_TV (default 10000)
- * - SITEMAP_MAX_PEOPLE (default 7500)
+ * - SITEMAP_MAX_MOVIES (default 1000)
+ * - SITEMAP_MAX_TV (default 300)
+ * - SITEMAP_MAX_PEOPLE (default 200)
  * - SITEMAP_MIN_POPULARITY (default 1)
  * - SITEMAP_EXPORT_CACHE_DIR (optional)
  * - SITEMAP_EXPORT_DATE=MM_DD_YYYY (optional pin)
@@ -239,7 +242,12 @@ export async function resolveCatalogIdsFromExports(options = {}) {
   const tvIds = topIdsByPopularity(tvEntries, maxTv);
   const personIds = topIdsByPopularity(personEntries, maxPeople);
 
-  if (movieIds.length < 1000 || tvIds.length < 500 || personIds.length < 500) {
+  if (
+    exportCatalogTooSmall(
+      { movies: movieIds.length, tv: tvIds.length, people: personIds.length },
+      { maxMovies, maxTv, maxPeople },
+    )
+  ) {
     throw new Error(
       `TMDB export produced too few ids (${movieIds.length} movies, ${tvIds.length} TV, ${personIds.length} people)`,
     );
@@ -266,6 +274,32 @@ export async function resolveCatalogIdsFromExports(options = {}) {
 function intEnv(name, fallback) {
   const raw = Number.parseInt(process.env[name] || "", 10);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+
+/**
+ * Sanity floor for an export read: at least 1000 movies, 500 TV and 500 people,
+ * or the whole cap when the cap is lower (priority-set caps are 1000/300/200).
+ *
+ * @param {{ movies: number, tv: number, people: number }} counts
+ * @param {{ maxMovies: number, maxTv: number, maxPeople: number }} caps
+ */
+export function exportCatalogTooSmall(counts, caps) {
+  return (
+    counts.movies < Math.min(1000, caps.maxMovies) ||
+    counts.tv < Math.min(500, caps.maxTv) ||
+    counts.people < Math.min(500, caps.maxPeople)
+  );
+}
+
+/**
+ * @param {{ maxMovies?: number, maxTv?: number, maxPeople?: number }} [options]
+ */
+export function sitemapCatalogCaps(options = {}) {
+  return {
+    maxMovies: options.maxMovies ?? intEnv("SITEMAP_MAX_MOVIES", SITEMAP_MAX_MOVIES_DEFAULT),
+    maxTv: options.maxTv ?? intEnv("SITEMAP_MAX_TV", SITEMAP_MAX_TV_DEFAULT),
+    maxPeople: options.maxPeople ?? intEnv("SITEMAP_MAX_PEOPLE", SITEMAP_MAX_PEOPLE_DEFAULT),
+  };
 }
 
 /**

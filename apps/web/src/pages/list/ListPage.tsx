@@ -3,10 +3,10 @@ import { Meta } from "../../SEO";
 import { useSearchParams } from "react-router-dom";
 import { GenreListComponent, ListItem } from "./components";
 import { BackButton, Spinner } from "../../components";
-import { fetchSpecific, fetchThisYearHighlights, fetchTrending } from "../../client/tmdb.ts";
+import { fetchDiscoverList, fetchSpecific, fetchThisYearHighlights, fetchTrending } from "../../client/tmdb.ts";
 import { formatTitle } from "../../utils/helpers.ts";
+import { canonicalListUrl, parseListFilters } from "../../utils/listQuery.ts";
 import { MediaListItem, MediaType } from "../../interfaces/media/index.ts";
-import type { TmdbMediaType } from "../../interfaces/tmdb/index.ts";
 import { mediaDisplayTitle } from "../../utils/mediaDisplayTitle";
 import { useUser } from "../../context/UserContext";
 import { useProUpsell } from "../../context/ProUpsellContext";
@@ -19,18 +19,15 @@ export function ListPage() {
   const search = searchParams.get("search");
   const type = searchParams.get("type") as MediaType;
   const title: string | null = searchParams.get("title");
-  const withGenresParam = searchParams.get("with_genres");
   const isTrendingToday = search === "trending_day";
 
   const [counter, setCounter] = useState(1);
   const [loading, setLoading] = useState(false);
   const lastItemRef = useRef<HTMLDivElement | null>(null);
   const [genreList, setGenreList] = useState<number[]>(() => {
-    if (!withGenresParam) return [];
-    return withGenresParam
-      .split(",")
-      .map((value) => Number.parseInt(value, 10))
-      .filter((id) => Number.isFinite(id) && id > 0);
+    const parsed = parseListFilters(searchParams);
+    if (!parsed.withGenres) return [];
+    return parsed.withGenres.split(",").map((value) => Number.parseInt(value, 10));
   });
   const [endOfList, setEndOfList] = useState(false);
 
@@ -59,13 +56,11 @@ export function ListPage() {
       if (search === "discover") {
         setLoading(true);
         setEndOfList(false);
-        const data = await fetchSpecific(
-          "discover",
-          type as TmdbMediaType,
-          "",
-          genreList,
-          counter,
-        );
+        const filters = parseListFilters(searchParams);
+        const data = await fetchDiscoverList(type, counter, {
+          ...filters,
+          withGenres: genreList.length ? genreList.join(",") : null,
+        });
         if (data && data.results.length !== 0) {
           setListItems((prevItems) => [
             ...prevItems,
@@ -112,7 +107,7 @@ export function ListPage() {
       setLoading(false);
     };
     loadList();
-  }, [type, search, counter, genreList, isTrendingToday, userLoading, isPro]);
+  }, [type, search, counter, genreList, isTrendingToday, userLoading, isPro, searchParams]);
 
   useEffect(() => {
     if (endOfList) {
@@ -151,7 +146,7 @@ export function ListPage() {
               ? `https://image.tmdb.org/t/p/w1280${listItems[0].backdrop_path}` 
               : "https://flashmovies.xyz/flash-movies-logo.png"
         }
-      url={window.location.href}
+      url={canonicalListUrl(searchParams.toString())}
         keywords={[
           ...(listItems.slice(0, 10).map((item) => mediaDisplayTitle(item)).filter(Boolean)),
           `${type ? "movies" : "series"} streaming`, `free ${type ? "movies" : "series"}`, `watch ${type ? "movies" : "series"} online`, formatTitle(title) || '', 'flash movies', 'flashmovies', 'flashmovies.xyz'

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { expiredSessionLoginHref } from "../utils/checkoutPath";
 import type {
   AuthResponse,
   LoginData,
@@ -46,7 +47,10 @@ authAxios.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       clearAuthData();
-      window.location.href = "/auth/login";
+      window.location.href = expiredSessionLoginHref(
+        window.location.pathname,
+        window.location.search
+      );
     }
     return Promise.reject(error);
   }

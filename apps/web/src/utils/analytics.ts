@@ -1,7 +1,11 @@
 import { PRO_PRICE } from "../config/proCheckoutPaths.ts";
 import type {
   CheckoutSource,
+  FunnelEventContext,
+  PaywallLocation,
+  PlanCtaType,
   PlansAuthIntent,
+  ProUpsellReason,
 } from "../interfaces/analytics/index.ts";
 
 export const PRO_LIFETIME_ITEM = {
@@ -17,6 +21,20 @@ const MAX_CHECKOUT_ERROR_LENGTH = 80;
 export interface PurchaseStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+}
+
+/** Stripe test-mode Checkout session ids. They are never real revenue. */
+export const STRIPE_TEST_SESSION_PREFIX = "cs_test_";
+
+export function isStripeTestSession(sessionId: string): boolean {
+  return sessionId.startsWith(STRIPE_TEST_SESSION_PREFIX);
+}
+
+/** A live Stripe Checkout Session id. The API checks the same pattern. */
+export const LIVE_CHECKOUT_SESSION_ID = /^cs_live_[A-Za-z0-9]+$/;
+
+export function isLiveCheckoutSession(sessionId: string): boolean {
+  return LIVE_CHECKOUT_SESSION_ID.test(sessionId);
 }
 
 export function purchaseStorageKey(sessionId: string): string {
@@ -128,29 +146,174 @@ export function trackCheckoutError(errorCode: string, errorMessage: string) {
   });
 }
 
-/** Sends GA4 `purchase` once per Stripe session id. */
-export function trackPurchase(
+export function trackCheckoutRetry(planCode: string, source: CheckoutSource) {
+  gtag("event", "checkout_retry", {
+    event_category: "monetisation",
+    event_label: planCode,
+    checkout_source: source,
+  });
+}
+
+export interface PurchaseTrackOptions {
+  /** Called by gtag after the hit is handed to the transport. */
+  eventCallback?: () => void;
+  /** Amount the API read from the paid Stripe session. Defaults to PRO_PRICE. */
+  value?: number | null;
+  /** ISO currency from the paid Stripe session. Defaults to USD. */
+  currency?: string | null;
+}
+
+/** Remembers a session the API said will never be reported from this browser. */
+export function markPurchaseRecorded(
+  sessionId: string,
+  storage: PurchaseStorage | null = browserPurchaseStorage(),
+): void {
+  if (!sessionId || !storage) return;
+  try {
+    storage.setItem(purchaseStorageKey(sessionId), "1");
+  } catch {
+    // Storage blocked: the API claim still stops a second purchase.
+  }
+}
+
+export function hasRecordedPurchase(
   sessionId: string,
   storage: PurchaseStorage | null = browserPurchaseStorage(),
 ): boolean {
-  if (!sessionId) return false;
+  if (!sessionId || !storage) return false;
+  try {
+    return storage.getItem(purchaseStorageKey(sessionId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends GA4 `purchase` once per Stripe session id.
+ * `transport_type: beacon` is required: the plans page removes `session_id`
+ * as soon as the hit is accepted, and that history update aborts an
+ * in-flight `fetch` collect. `begin_checkout` is not affected because the
+ * Stripe redirect waits on the checkout request.
+ * Only live ids (`cs_live_` + letters/digits) are sent. Test-mode
+ * sessions and placeholders are skipped and not stored. Callers send this
+ * only after the API has verified the session is paid.
+ */
+export function trackPurchase(
+  sessionId: string,
+  storage: PurchaseStorage | null = browserPurchaseStorage(),
+  options?: PurchaseTrackOptions,
+): boolean {
+  if (!sessionId || !isLiveCheckoutSession(sessionId)) return false;
   const key = purchaseStorageKey(sessionId);
   try {
     if (storage?.getItem(key)) return false;
   } catch {
     // Storage can throw in private mode. Still try to send once.
   }
-  const sent = gtag("event", "purchase", {
+  const value =
+    typeof options?.value === "number" && Number.isFinite(options.value)
+      ? options.value
+      : PRO_PRICE;
+  const currency = options?.currency?.toUpperCase() || "USD";
+  const params: Record<string, unknown> = {
     transaction_id: sessionId,
-    value: PRO_PRICE,
-    currency: "USD",
-    items: [{ ...PRO_LIFETIME_ITEM }],
-  });
+    value,
+    currency,
+    items: [{ ...PRO_LIFETIME_ITEM, price: value }],
+    transport_type: "beacon",
+  };
+  if (options?.eventCallback) params.event_callback = options.eventCallback;
+  const sent = gtag("event", "purchase", params);
   if (!sent) return false;
   try {
     storage?.setItem(key, "1");
   } catch {
-    // The hit was sent. A later visit may send it again if storage failed.
+    // The hit was queued. A later visit may send it again if storage failed.
   }
   return true;
+}
+
+const PRO_PLAN_CODE = "pro_lifetime";
+
+/** `page` param: a stable page type, not the full URL. */
+export function paywallPageFromPath(pathname: string): string {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/") return "home";
+  if (path === "/payments/plans") return "plans";
+  if (path.startsWith("/auth/")) return "auth";
+  const first = path.split("/")[1] ?? "";
+  return first.replace(/[^a-z0-9]+/gi, "_").toLowerCase() || "other";
+}
+
+function isDevBuild(): boolean {
+  try {
+    return (import.meta as { env?: { DEV?: boolean } }).env?.DEV === true;
+  } catch {
+    return false;
+  }
+}
+
+function currentContext(context?: FunnelEventContext): Required<FunnelEventContext> {
+  const loc =
+    typeof window !== "undefined" && window.location ? window.location : null;
+  return {
+    pathname: context?.pathname ?? loc?.pathname ?? "/",
+    search: context?.search ?? loc?.search ?? "",
+    dev: context?.dev ?? isDevBuild(),
+  };
+}
+
+/**
+ * Funnel events are not sent from dev builds or from a Stripe test-mode
+ * return (`session_id=cs_test_…`), the same rule as `purchase`.
+ * Headless clients are already dropped by the gtag queue.
+ */
+export function shouldSkipFunnelEvent(context?: FunnelEventContext): boolean {
+  const { search, dev } = currentContext(context);
+  if (dev) return true;
+  const sessionId = new URLSearchParams(search.replace(/^\?/, "")).get("session_id");
+  return Boolean(sessionId && isStripeTestSession(sessionId));
+}
+
+export interface PaywallShownInput {
+  location: PaywallLocation;
+  reason?: ProUpsellReason;
+  plan?: string;
+}
+
+/** GA4 `paywall_shown`: a paywall or upsell became visible. */
+export function trackPaywallShown(
+  input: PaywallShownInput,
+  context?: FunnelEventContext,
+): boolean {
+  if (shouldSkipFunnelEvent(context)) return false;
+  const params: Record<string, unknown> = {
+    event_category: "monetisation",
+    page: paywallPageFromPath(currentContext(context).pathname),
+    location: input.location,
+    plan: input.plan ?? PRO_PLAN_CODE,
+  };
+  if (input.reason) params.paywall_reason = input.reason;
+  return gtag("event", "paywall_shown", params);
+}
+
+export interface PlanCtaClickInput {
+  location: PaywallLocation;
+  cta: PlanCtaType;
+  plan?: string;
+}
+
+/** GA4 `plan_cta_click`: a Pro / plans CTA was clicked. */
+export function trackPlanCtaClick(
+  input: PlanCtaClickInput,
+  context?: FunnelEventContext,
+): boolean {
+  if (shouldSkipFunnelEvent(context)) return false;
+  return gtag("event", "plan_cta_click", {
+    event_category: "monetisation",
+    page: paywallPageFromPath(currentContext(context).pathname),
+    location: input.location,
+    cta: input.cta,
+    plan: input.plan ?? PRO_PLAN_CODE,
+  });
 }

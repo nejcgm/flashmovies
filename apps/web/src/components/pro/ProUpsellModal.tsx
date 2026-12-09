@@ -2,9 +2,10 @@ import ReactDOM from 'react-dom';
 import { Link } from 'react-router-dom';
 import { isAuthenticated } from '../../client/auth';
 import { PRO_COMPARE_AT, PRO_PRICE, PLANS_AUTO_CHECKOUT_REGISTER } from '../../config/proCheckoutPaths';
-import { trackPlansAuthIntent } from '../../utils/analytics';
+import { trackPlanCtaClick, trackPlansAuthIntent } from '../../utils/analytics';
 import type { ProUpsellReason } from '../../interfaces/analytics/index.ts';
 import { StripeBuyButton } from "../payments";
+import { PopupCloseButton } from "../common/PopupCloseButton";
 
 interface ProUpsellModalProps {
   open: boolean;
@@ -59,20 +60,7 @@ export function ProUpsellModal({
         className="relative w-full max-w-md rounded-xl border border-[#f5c518]/35 bg-[#1a1a1a] p-6 shadow-2xl shadow-black/50"
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute right-3 top-3 rounded-md p-1.5 text-gray-500 transition-colors hover:bg-white/10 hover:text-white"
-          aria-label="Close"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path
-              fillRule="evenodd"
-              d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-              clipRule="evenodd"
-            />
-          </svg>
-        </button>
+        <PopupCloseButton onClick={onClose} />
 
         <h2
           id="pro-upsell-title"
@@ -105,13 +93,20 @@ export function ProUpsellModal({
 
         <div className="mt-6 space-y-3">
           {loggedIn ? (
-            <StripeBuyButton className="w-full" />
+            <div
+              onClickCapture={() =>
+                trackPlanCtaClick({ location: 'upsell_modal', cta: 'get_pro' })
+              }
+            >
+              <StripeBuyButton className="w-full" />
+            </div>
           ) : (
             <>
               <Link
                 to={`/auth/register?redirect=${PLANS_AUTO_CHECKOUT_REGISTER}`}
                 className="block w-full rounded-lg bg-[#f5c518] py-3 px-4 text-center font-semibold text-black transition-colors hover:bg-yellow-600"
                 onClick={() => {
+                  trackPlanCtaClick({ location: 'upsell_modal', cta: 'get_pro' });
                   trackPlansAuthIntent('register');
                   onClose();
                 }}
@@ -122,6 +117,7 @@ export function ProUpsellModal({
                 to={`/auth/login?redirect=${loginRedirect}`}
                 className="block w-full rounded-lg border border-white/20 py-3 px-4 text-center font-semibold text-white transition-colors hover:bg-white/10"
                 onClick={() => {
+                  trackPlanCtaClick({ location: 'upsell_modal', cta: 'sign_in' });
                   trackPlansAuthIntent('login');
                   onClose();
                 }}
@@ -137,7 +133,10 @@ export function ProUpsellModal({
           <Link
             to="/payments/plans"
             className="block text-center text-sm text-[#f5c518] hover:underline"
-            onClick={onClose}
+            onClick={() => {
+              trackPlanCtaClick({ location: 'upsell_modal', cta: 'compare_plans' });
+              onClose();
+            }}
           >
             Compare all plans
           </Link>

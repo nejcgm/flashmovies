@@ -1,4 +1,5 @@
-import { resolveCatalogIdsFromExports } from "./tmdb-export.js";
+import { loadPriorityCatalogIds } from "./priority-ids.js";
+import { resolveCatalogIdsFromExports, sitemapCatalogCaps } from "./tmdb-export.js";
 
 /** Same hidden title the SPA and prerender worker exclude from indexable pages. */
 export const BLOCKED_MOVIE_ID = 1439112;
@@ -143,14 +144,33 @@ async function resolveCatalogIdsFromApi({ auth, fetchImpl }) {
 }
 
 /**
- * Catalog ids for /movie-info sitemaps (Phase 1). Watch /full-movie URLs are not indexed.
+ * Put docs/seo and crawler popular-title ids first, then fill from the
+ * source catalog, and cap to the priority-set defaults.
+ *
+ * @param {object} catalog
+ * @param {object} [options]
+ */
+export function applyPriorityCatalog(catalog, options = {}) {
+  const caps = sitemapCatalogCaps(options);
+  const priority = options.priority || loadPriorityCatalogIds(options);
+  return {
+    ...catalog,
+    movieIds: mergeUniqueIds(priority.movieIds || [], catalog.movieIds || []).slice(0, caps.maxMovies),
+    tvIds: mergeUniqueIds(priority.tvIds || [], catalog.tvIds || []).slice(0, caps.maxTv),
+    personIds: mergeUniqueIds(priority.personIds || [], catalog.personIds || []).slice(0, caps.maxPeople),
+  };
+}
+
+/**
+ * Catalog ids for /movie-info sitemaps. Watch /full-movie URLs are not indexed.
  *
  * Priority:
- * 1. TMDB daily exports (popularity-ranked, up to tens of thousands)
+ * 1. TMDB daily exports (popularity-ranked, then capped to the priority set)
  * 2. TMDB list API (hundreds of ids)
  * 3. Static fallback lists
  *
- * Set SITEMAP_USE_EXPORT=0 to skip exports.
+ * Seed ids from docs/seo/priority-urls.txt and popular-titles.json always
+ * come first so they survive the cap. Set SITEMAP_USE_EXPORT=0 to skip exports.
  *
  * @param {object} [options]
  * @param {string | undefined} [options.apiKey]
@@ -163,27 +183,34 @@ export async function resolveSitemapCatalogIds(options = {}) {
     options.useExport ??
     !["0", "false", "no"].includes(String(process.env.SITEMAP_USE_EXPORT || "1").toLowerCase());
 
+  let catalog;
   if (useExport) {
     try {
-      return await resolveCatalogIdsFromExports({ fetchImpl });
+      catalog = await resolveCatalogIdsFromExports({ fetchImpl, ...options });
     } catch (error) {
       console.warn("⚠️  TMDB export catalog failed — trying API lists:", error.message);
     }
   }
 
-  const auth = tmdbAuthorization(options.apiKey || process.env.VITE_API_KEY || process.env.TMDB_API_KEY);
-  if (auth) {
-    try {
-      return await resolveCatalogIdsFromApi({ auth, fetchImpl });
-    } catch (error) {
-      console.warn("⚠️  TMDB API catalog failed — using fallback ids:", error.message);
+  if (!catalog) {
+    const auth = tmdbAuthorization(options.apiKey || process.env.VITE_API_KEY || process.env.TMDB_API_KEY);
+    if (auth) {
+      try {
+        catalog = await resolveCatalogIdsFromApi({ auth, fetchImpl });
+      } catch (error) {
+        console.warn("⚠️  TMDB API catalog failed — using fallback ids:", error.message);
+      }
     }
   }
 
-  return {
-    source: "fallback",
-    movieIds: FALLBACK_MOVIE_IDS,
-    tvIds: FALLBACK_TV_IDS,
-    personIds: FALLBACK_PERSON_IDS,
-  };
+  if (!catalog) {
+    catalog = {
+      source: "fallback",
+      movieIds: FALLBACK_MOVIE_IDS,
+      tvIds: FALLBACK_TV_IDS,
+      personIds: FALLBACK_PERSON_IDS,
+    };
+  }
+
+  return applyPriorityCatalog(catalog, options);
 }

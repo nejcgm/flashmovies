@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { trackPlanCtaClick } from "../../utils/analytics";
 import { Link } from "react-router-dom";
 import {
   fetchSpecific,
@@ -10,11 +11,11 @@ import { Carousel } from "../../components/carousels/classic-carousel";
 import { HeroCarousel } from "../../components/carousels/hero-carousel";
 import { ActorCarousel } from "../../components/carousels/actor-carousel";
 import { Meta } from "../../SEO";
-import { useLocaleStorageList } from "../../utils/toLocaleStorageList.ts";
 import { ProPlansPromoStrip } from "../../components/common";
 import { PRO_PRICE } from "../../config/proCheckoutPaths";
 import type { MediaListItem } from "../../interfaces/media/index.ts";
 import { useUser } from "../../context/UserContext";
+import { ContinueWatchingRow } from "../../components/continue-watching/ContinueWatchingRow";
 
 const LIST_MORE = {
   heroNowPlaying:
@@ -43,6 +44,7 @@ export function HomePage() {
   const [trendingTv, setTrendingTv] = useState<MediaListItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const { isPro } = useUser();
+  const continueWatchingShown = useRef(false);
 
   const heroPage = 2;
   const classicPage = 1;
@@ -102,19 +104,6 @@ export function HomePage() {
     loadHomeData();
   }, [heroPage, classicPage]);
 
-  const [recentMovies] = useLocaleStorageList(
-    `movie`,
-    `recentlyViewedmovieIdStorage`,
-    `recentlyViewedmovieCache`,
-    20
-  );
-  const [recentTvShows] = useLocaleStorageList(
-    `tv`,
-    `recentlyViewedtvIdStorage`,
-    `recentlyViewedtvCache`,
-    20
-  );
-
   return (
     <>
       <Meta />
@@ -155,6 +144,7 @@ export function HomePage() {
             <p className="text-center text-xs sm:text-sm px-3 text-gray-400 mt-4 sm:mt-8">
               <Link
                 to="/payments/plans"
+                onClick={() => trackPlanCtaClick({ location: "home_promo", cta: "view_plans" })}
                 className="text-[#f5c518] hover:underline font-medium"
               >
                 Tired of ads? Go Pro — ${PRO_PRICE.toFixed(2)} lifetime, no recurring fees →
@@ -162,24 +152,11 @@ export function HomePage() {
             </p>
           )}
 
+          <ContinueWatchingRow shownRef={continueWatchingShown} />
+
           <SectionDivider title="Movies" icon="movie" />
 
-          {recentMovies.length > 0 && (
-            <div className="mt-9 sm:mt-[42px]">
-              <Carousel
-                movies={recentMovies}
-                cardCount={20}
-                showTitle={`Recently Viewed Movies`}
-                type={"movie"}
-              />
-            </div>
-          )}
-
-          <div
-            className={`mt-9 ${
-              recentMovies.length > 0 ? "sm:mt-[64px]" : "sm:mt-[42px]"
-            }`}
-          >
+          <div className="mt-9 sm:mt-[42px]">
             <Carousel
               movies={trendingMovies}
               cardCount={20}
@@ -228,17 +205,6 @@ export function HomePage() {
           )}
 
           <SectionDivider title="TV Shows" icon="tv" />
-
-          {recentTvShows.length > 0 && (
-            <div className="mt-9 sm:mt-[64px]">
-              <Carousel
-                movies={recentTvShows}
-                cardCount={20}
-                showTitle={`Recently Viewed TV Shows`}
-                type={"tv"}
-              />
-            </div>
-          )}
 
           <div className="mt-9 sm:mt-[64px]">
             <Carousel

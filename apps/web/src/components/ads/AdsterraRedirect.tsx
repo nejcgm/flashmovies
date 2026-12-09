@@ -3,6 +3,7 @@ import { useAdTracker } from '../../context/AdTrackerContext';
 import { getAdsterraConfig } from '../../config/adsterraConfig';
 import { useUser } from '../../context/UserContext';
 import { useProUpsell } from '../../context/ProUpsellContext';
+import { isAdFreeClick } from '../../utils/checkoutPath';
 
 interface AdsterraRedirectProps {
   enabled?: boolean;
@@ -31,8 +32,11 @@ export function AdsterraRedirect({
       }
     }, 1000);
 
-    const handleClick = () => {
+    const handleClick = (event: MouseEvent) => {
       if (!isReady) return;
+      // Never on the way to checkout: the tap would open an ad tab and
+      // cover the register/login form with the upsell.
+      if (isAdFreeClick(window.location.pathname, event.target)) return;
       
       if (isAffiliateInCooldown()) return;
 

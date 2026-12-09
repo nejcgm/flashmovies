@@ -8,6 +8,7 @@ import { Spinner } from "../feedback";
 import { WatchlistHeartButton } from "../watchlist";
 import { fetchSpecific } from "../../client/tmdb.ts";
 import { useNavigate } from "react-router-dom";
+import { fullMoviePath, movieInfoPath } from "../../utils/titleUrl.ts";
 import { convertMinutesToHoursAndMinutes } from "../../utils/helpers.ts";
 import { ClickTypeEnum } from "../../interfaces/analytics/index.ts";
 import { redirectForMovie } from "../../utils/contextAdRedirect.ts";
@@ -71,7 +72,7 @@ export function MoreInfo({
                         type="button"
                         className="shrink-0"
                         onClick={() => {
-                          navigate(`/movie-info?id=${movieId}&type=${type}`);
+                          navigate(movieInfoPath(type, movieId));
                           onCancel();
                         }}
                       >
@@ -87,7 +88,7 @@ export function MoreInfo({
                             type="button"
                             className="min-w-0 flex-1 text-left font-bold text-[18px] sm:text-[24px]"
                             onClick={() => {
-                              navigate(`/movie-info?id=${movieId}&type=${type}`);
+                              navigate(movieInfoPath(type, movieId));
                               onCancel();
                             }}
                           >
@@ -149,7 +150,7 @@ export function MoreInfo({
                     <div className="flex gap-3 font-semibold">
                       <button
                         onClick={() => {
-                          navigate(`/full-movie?id=${movieId}&type=${type}`);
+                          navigate(fullMoviePath(type, movieId));
                           redirectForMovie(ClickTypeEnum.MOVIE_CARD, info.title, movieId, incrementClick, isPro);
                         }}
                         className="mb-[32px] items-center gap-1 justify-center flex text-[12px] sm:text-[14px] font-robo text-[#5799F0] bg-[#2C2C2C]

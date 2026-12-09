@@ -386,6 +386,14 @@ let lastGaHitAt = 0;
 let lastActivityCheckAt = 0;
 let renewingSession = false;
 let configuredMeasurementId = GA_MEASUREMENT_ID;
+/**
+ * Custom events sent before this document's first page_view. Detail routes
+ * hold their page_view until the title is known, and an event queued in that
+ * window (pwa_launch on a standalone launch, for example) would otherwise be
+ * the first hit of the session, ahead of its landing page_view.
+ */
+let preLandingEvents: Array<[string, Record<string, unknown> | undefined]> = [];
+const MAX_PRE_LANDING_EVENTS = 50;
 
 /** Timestamp of the last page_view, GA event, or in-session user activity. */
 export function noteGaHit(now: number = Date.now()): void {
@@ -408,6 +416,7 @@ export function resetGaRuntimeForTests(): void {
   lastActivityCheckAt = 0;
   renewingSession = false;
   configuredMeasurementId = GA_MEASUREMENT_ID;
+  preLandingEvents = [];
   activePage = null;
   singleton = null;
   if (typeof window !== "undefined") {
@@ -474,13 +483,29 @@ const queueGtag = new Function(
   "window.dataLayer = window.dataLayer || []; window.dataLayer.push(arguments);",
 ) as (...parts: unknown[]) => void;
 
-function installGtagFunction(): void {
-  if (typeof window.gtag === "function") return;
+/**
+ * Always assign our wrapper. gtag.js replaces window.gtag on load, and
+ * that official function would skip session renewal and page params.
+ */
+export function installGtagFunction(): void {
   const gtag = (
     command: string,
     target?: string | Date,
     params?: Record<string, unknown>,
   ) => {
+    if (
+      command === "event" &&
+      typeof target === "string" &&
+      target !== "page_view" &&
+      !getActivePage()
+    ) {
+      // No page_view yet in this document: hold the event so the landing
+      // page_view is the session's first hit. Released by dispatchPageView.
+      if (preLandingEvents.length < MAX_PRE_LANDING_EVENTS) {
+        preLandingEvents.push([target, params]);
+      }
+      return;
+    }
     if (command === "event" && typeof target === "string") recordGaEvent();
     if (
       command === "event" &&
@@ -499,6 +524,17 @@ function installGtagFunction(): void {
     else queueGtag(command);
   };
   window.gtag = gtag;
+}
+
+/** Queue held events right after the first page_view, with its page params. */
+function releasePreLandingEvents(): void {
+  if (!preLandingEvents.length) return;
+  const held = preLandingEvents;
+  preLandingEvents = [];
+  const page = getActivePage();
+  for (const [name, params] of held) {
+    queueGtag("event", name, withActivePageParams(name, params, page));
+  }
 }
 
 function flushPendingPageView(measurementId: string): void {
@@ -552,7 +588,10 @@ function onUserActivity(measurementId: string): void {
     maybeRenewSession(measurementId);
     return;
   }
-  noteGaHit(now);
+  // "refresh" only throttles these checks. A scroll or click is not a GA
+  // collect, so lastGaHitAt stays at the last real hit. Otherwise a user
+  // who keeps scrolling past 30 minutes would miss the renewal page_view,
+  // and the next event would start a session with no landing page.
 }
 
 function bindPageHide(measurementId: string): void {
@@ -629,6 +668,7 @@ export function armGaScript(measurementId: string): void {
     const layer = dataLayer() as unknown as Pushable;
     suppressAutomaticHistoryPageViews(layer);
     startWebVitals();
+    installGtagFunction();
   });
   document.head.appendChild(script);
 }
@@ -687,10 +727,30 @@ export function ensureGaConfig(measurementId: string = GA_MEASUREMENT_ID): void 
   if (configured) return;
   configured = true;
   // `js` then `config` must be queued before the library runs. Page views are
-  // queued after this and before the script is inserted.
+  // queued after this and before the script is inserted. page_location on
+  // config means a session_start from config still has a landing page.
   queueGtag("js", new Date());
-  queueGtag("config", measurementId, { send_page_view: false });
+  queueGtag("config", measurementId, gaConfigParams());
   queueFirstTouchUserProperties();
+}
+
+function gaConfigParams(): Record<string, unknown> {
+  const params: Record<string, unknown> = { send_page_view: false };
+  if (typeof window === "undefined" || !window.location) return params;
+  const pathname = window.location.pathname || "/";
+  const search = window.location.search || "";
+  const origin = window.location.origin || "";
+  if (origin) {
+    params.page_location = toPageLocation(origin, pathname, search);
+    const title =
+      (typeof document !== "undefined" ? document.title.trim() : "") ||
+      fallbackPageTitle(pathname, search);
+    params.page_title = title;
+  }
+  const referrer =
+    typeof document !== "undefined" ? (document.referrer || "").trim() : "";
+  if (referrer) params.page_referrer = referrer;
+  return params;
 }
 
 export function dispatchPageView(
@@ -719,6 +779,7 @@ export function dispatchPageView(
     document.title = command.page_title;
   }
   queueGtag("event", "page_view", params);
+  releasePreLandingEvents();
   // Load gtag.js only after the page_view is queued so it is processed before
   // enhanced-measurement events from this startup.
   armGaScript(measurementId);

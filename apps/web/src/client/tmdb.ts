@@ -19,6 +19,7 @@ import type {
   TmdbTvSearchResult,
   TmdbVideosResponse,
 } from "../interfaces/tmdb/index.ts";
+import { discoverFilterQuery, type ListFilters } from "../utils/listQuery.ts";
 import { rankSearchResults } from "../utils/rankSearchResults.ts";
 
 const apiKey: string = import.meta.env.VITE_API_KEY;
@@ -200,6 +201,21 @@ export const fetchTrending = async (
   const url = `https://api.themoviedb.org/3/trending/${media}/${timeWindow}?language=en-US${pageQs}`;
   return tmdbGet<TmdbPaginatedResponse<TmdbMediaSummary>>(url);
 };
+
+export async function fetchDiscoverList(
+  media: string,
+  page: number | string | null,
+  filters: ListFilters,
+): Promise<TmdbPaginatedResponse<TmdbMediaSummary> | null> {
+  const extras =
+    media === "movie"
+      ? "include_adult=false&include_video=false"
+      : "include_adult=false";
+  const filterQs = discoverFilterQuery(media, filters);
+  const filterSuffix = filterQs ? `&${filterQs}` : "";
+  const url = `https://api.themoviedb.org/3/discover/${media}?language=en-US&${extras}&sort_by=popularity.desc${filterSuffix}${buildPageQuery(page)}`;
+  return tmdbGet<TmdbPaginatedResponse<TmdbMediaSummary>>(url);
+}
 
 export const fetchThisYearHighlights = async (
   page: number | string | null = 1

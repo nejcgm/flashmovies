@@ -160,12 +160,12 @@ describe("session idle", () => {
 
   it("refreshes an active session and throttles keep-alives, but still renews after idle", () => {
     const start = 1_000_000;
-    let lastHit = start;
+    const lastHit = start;
     let lastCheck = 0;
-    for (let step = 1; step <= 4; step += 1) {
+    for (let step = 1; step <= 2; step += 1) {
       const now = start + step * 10 * 60 * 1000;
       assert.equal(sessionActivityEffect(now, lastHit, lastCheck), "refresh");
-      lastHit = now;
+      // lastHit stays at the last real collect; only lastCheck moves.
       lastCheck = now;
       assert.equal(
         sessionActivityEffect(now + 1_000, lastHit, lastCheck),

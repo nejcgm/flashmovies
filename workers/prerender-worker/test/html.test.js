@@ -34,17 +34,17 @@ describe("crawler HTML", () => {
     assert.match(html, /"@type":"FAQPage"/);
     assert.match(html, /aria-label="Site menu"/);
     assert.match(html, /Popular titles/);
-    assert.match(html, /Spider-Man: Brand New Day/);
-    assert.match(html, /Hope/);
-    assert.match(html, /Animals/);
-    assert.match(html, /Digger/);
-    assert.match(html, /Matchbox the Movie/);
+    assert.match(html, /The Odyssey/);
+    assert.match(html, /Resident Evil/);
+    assert.match(html, /Avengers: Doomsday/);
+    assert.match(html, /Heart of the Beast/);
+    assert.match(html, /Verity/);
     assert.match(html, /Clayface/);
-    assert.match(html, /movie-info\?type=movie&amp;id=969681/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1058424/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1236045/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1248832/);
-    assert.match(html, /movie-info\?type=movie&amp;id=1148365/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1368337/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1423191/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1003596/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1263337/);
+    assert.match(html, /movie-info\?type=movie&amp;id=1283515/);
     assert.match(html, /movie-info\?type=movie&amp;id=1400940/);
     assert.doesNotMatch(html, /Affiliate Site Verification/i);
     assert.doesNotMatch(html, /<script type="module"/);
@@ -65,6 +65,10 @@ describe("crawler HTML", () => {
     assert.match(page.image, /image\.tmdb\.org\/t\/p\/w500\/jSziioSwPVrOy9Yow3XhWIBDjq1\.jpg/);
     assert.equal(page.ogType, "video.movie");
     assert.match(html, /<title>Fight Club \(1999\) — Watch Free Online \| Flash Movies<\/title>/);
+    assert.match(html, /<h1>Fight Club \(1999\) — Movie Info<\/h1>/);
+    assert.match(html, /<h2>credits<\/h2>/);
+    assert.match(html, /Edward Norton/);
+    assert.match(html, /1999-10-15, 2h 19m/);
     assert.match(html, /property="og:image"/);
     assert.match(html, /name="twitter:title"/);
     assert.match(html, /"@type":"Movie"/);
@@ -88,12 +92,14 @@ describe("crawler HTML", () => {
     assert.equal(page.status, 200);
     assert.match(page.title, /Watch Fight Club \(1999\) Free Online — Flash Movies/);
     assert.match(html, /<title>Watch Fight Club \(1999\) Free Online — Flash Movies<\/title>/);
-    assert.match(html, /<h1>Watch Fight Club \(1999\) free online<\/h1>/);
+    assert.match(html, /<h1>Fight Club \(1999\) — Watch on Flash Movies<\/h1>/);
     assert.match(html, /Fight Club \(1999\)/);
-    assert.match(html, /full-movie\?type=movie/);
+    assert.match(html, /movie-info\?type=movie&amp;id=550/);
+    assert.equal(page.canonical, "https://flashmovies.xyz/movie-info?type=movie&id=550");
     assert.equal(page.robots, "noindex, follow");
     assert.match(html, /<meta name="robots" content="noindex, follow">/);
-    assert.match(html, /rel="canonical" href="https:\/\/flashmovies\.xyz\/full-movie\?type=movie&amp;id=550"/);
+    assert.match(html, /rel="canonical" href="https:\/\/flashmovies\.xyz\/movie-info\?type=movie&amp;id=550"/);
+    assert.doesNotMatch(html, /<h2>credits<\/h2>/);
     assert.doesNotMatch(html, /Similar titles/);
   });
 
@@ -199,6 +205,7 @@ describe("crawler HTML", () => {
       "https://flashmovies.xyz",
     );
     assert.match(watch, /<title>Watch Fight Club \(1999\) Free Online — Flash Movies<\/title>/);
+    assert.match(watch, /rel="canonical" href="https:\/\/flashmovies\.xyz\/movie-info\?type=movie&amp;id=550"/);
     assert.doesNotMatch(watch, /Similar titles/);
     assert.doesNotMatch(watch, /Se7en/);
     assert.equal(
@@ -219,6 +226,44 @@ describe("crawler HTML", () => {
       "https://flashmovies.xyz",
     );
     assert.match(person, /<title>Brad Pitt — Flash Movies<\/title>/);
+    assert.match(person, /<h1>Brad Pitt — Movie Info<\/h1>/);
     assert.doesNotMatch(person, /Similar titles/);
+    assert.doesNotMatch(person, /<h2>credits<\/h2>/);
+  });
+
+  it("links credit names and noindexes a title with no overview, genres, or cast", () => {
+    const linked = detailPage({
+      route: { kind: "detail", pathname: "/movie-info", type: "movie", id: "550" },
+      data: {
+        ...fightClub,
+        credits: {
+          cast: [
+            { id: 819, name: "Edward Norton" },
+            { id: 287, name: "Brad Pitt" },
+            { name: "Unlinked Extra" },
+          ],
+          crew: fightClub.credits.crew,
+        },
+      },
+      canonical: "https://flashmovies.xyz/movie-info?type=movie&id=550",
+      siteOrigin: "https://flashmovies.xyz",
+    });
+    const linkedHtml = renderHtml(linked, "https://flashmovies.xyz");
+    assert.match(linkedHtml, /href="\/movie-info\?type=person&amp;id=819"/);
+    assert.match(linkedHtml, /href="\/movie-info\?type=person&amp;id=287"/);
+    assert.match(linkedHtml, /<li>Unlinked Extra<\/li>/);
+    assert.equal(linked.robots, "index, follow");
+
+    const thin = detailPage({
+      route: { kind: "detail", pathname: "/movie-info", type: "movie", id: "1404871" },
+      data: { title: "La Commère", release_date: "1969-01-01", original_language: "fr" },
+      canonical: "https://flashmovies.xyz/movie-info?type=movie&id=1404871",
+      siteOrigin: "https://flashmovies.xyz",
+    });
+    const thinHtml = renderHtml(thin, "https://flashmovies.xyz");
+    assert.equal(thin.robots, "noindex, follow");
+    assert.match(thinHtml, /<meta name="robots" content="noindex, follow">/);
+    assert.match(thinHtml, /rel="canonical" href="https:\/\/flashmovies\.xyz\/movie-info\?type=movie&amp;id=1404871"/);
+    assert.match(thinHtml, /La Commère \(1969\) is available to watch free online on Flash Movies/);
   });
 });
