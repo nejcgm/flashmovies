@@ -43,7 +43,7 @@ export function normalizeContinueWatchingEntry(raw: unknown): ContinueWatchingEn
   const poster = typeof record.poster === "string" ? record.poster.trim() : "";
   const watchedAt =
     typeof record.watchedAt === "number" && Number.isFinite(record.watchedAt) ? record.watchedAt : 0;
-  const entry = { id, type, title, poster, watchedAt };
+  const entry: ContinueWatchingEntry = { id, type, title, poster, watchedAt };
   if (isBlocked(entry)) return null;
   return entry;
 }

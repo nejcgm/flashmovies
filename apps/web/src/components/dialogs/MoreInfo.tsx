@@ -124,9 +124,9 @@ export function MoreInfo({
                               ))}
                           </ul>
 
-                          {info.vote_average > 0 && (
+                          {(info.vote_average ?? 0) > 0 && (
                             <div className="flex text-[#BBBBBB] text-[12px] sm:text-[16px]">
-                              <Rating rating={info.vote_average} />
+                              <Rating rating={info.vote_average ?? 0} />
                               /10
                             </div>
                           )}
@@ -151,7 +151,7 @@ export function MoreInfo({
                       <button
                         onClick={() => {
                           navigate(fullMoviePath(type, movieId));
-                          redirectForMovie(ClickTypeEnum.MOVIE_CARD, info.title, movieId, incrementClick, isPro);
+                          redirectForMovie(ClickTypeEnum.MOVIE_CARD, info.title ?? info.name ?? "", movieId, incrementClick, isPro);
                         }}
                         className="mb-[32px] items-center gap-1 justify-center flex text-[12px] sm:text-[14px] font-robo text-[#5799F0] bg-[#2C2C2C]
                       hover:bg-[#30353D] px-3 sm:px-6 py-[6px] mt-[18px] rounded-full flex-1"

@@ -25,7 +25,7 @@ export function MovieSpecificDescription({
   const [trailer, setTrailer] = useState(false);
 
   const posterUrl =
-    poster?.length > 1
+    (poster?.length ?? 0) > 1
       ? `https://image.tmdb.org/t/p/w500${poster}`
       : "";
 
@@ -107,12 +107,12 @@ export function MovieSpecificDescription({
               type="button"
               onClick={() => {
                 setExpand((prevValue) =>
-                  prevValue === 500 ? ContentLength : 500
+                  prevValue === 500 ? (ContentLength ?? prevValue) : 500
                 );
               }}
               className="ml-0.5 text-[#c9c9c9] underline-offset-2 hover:text-white hover:underline"
             >
-              {ContentLength < 500
+              {(ContentLength ?? 0) < 500
                 ? " "
                 : expand == 500
                   ? " Read more"

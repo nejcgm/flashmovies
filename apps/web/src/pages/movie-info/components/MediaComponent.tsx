@@ -37,7 +37,7 @@ export function MediaComponent({
     triggerContextAdRedirectDirect({
       eventLabel: 'trailer_card_click',
       movieTitle: 'Watch Trailer',
-      movieId: movieId,
+      movieId: movieId != null ? String(movieId) : null,
       clickType: ClickTypeEnum.WATCH_TRAILER,
       isPro
     }, incrementClick);
@@ -48,7 +48,7 @@ export function MediaComponent({
     triggerContextAdRedirectDirect({
       eventLabel: 'movie_card_click',
       movieTitle: 'Watch Movie',
-      movieId: movieId,
+      movieId: movieId != null ? String(movieId) : null,
       clickType: ClickTypeEnum.WATCH_MOVIE,
       forceFire: true,
       isPro
@@ -148,7 +148,7 @@ export function MediaComponent({
                         </div>
                       </div>
                       <div>
-                        <VoteCount textColor="white" voteCount={vote} />
+                        <VoteCount textColor="white" voteCount={vote ?? 0} />
                       </div>
                     </div>{" "}
                   </div>

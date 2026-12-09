@@ -13,7 +13,7 @@ import { ActorCarousel } from "../../components/carousels/actor-carousel";
 import { Meta } from "../../SEO";
 import { ProPlansPromoStrip } from "../../components/common";
 import { PRO_PRICE } from "../../config/proCheckoutPaths";
-import type { MediaListItem } from "../../interfaces/media/index.ts";
+import type { ActorListItem, MediaListItem } from "../../interfaces/media/index.ts";
 import { useUser } from "../../context/UserContext";
 import { ContinueWatchingRow } from "../../components/continue-watching/ContinueWatchingRow";
 
@@ -38,7 +38,7 @@ export function HomePage() {
   const [topRatedTvShows, setTopRatedTvShows] = useState<MediaListItem[]>([]);
   const [onTheAirTvShows, setOnTheAirTvShows] = useState<MediaListItem[]>([]);
   const [heroCarousel, setHeroCarousel] = useState<MediaListItem[]>([]);
-  const [actors, setActors] = useState<MediaListItem[]>([]);
+  const [actors, setActors] = useState<ActorListItem[]>([]);
   const [trendingMovies, setTrendingMovies] = useState<MediaListItem[]>([]);
   const [thisYearHighlights, setThisYearHighlights] = useState<MediaListItem[]>([]);
   const [trendingTv, setTrendingTv] = useState<MediaListItem[]>([]);
@@ -85,7 +85,15 @@ export function HomePage() {
           onTheAirTv
         ) {
           setHeroCarousel(hero.results);
-          setActors(actors.results);
+          setActors(
+            actors.results.map((person) => ({
+              id: person.id,
+              name: person.name ?? "",
+              profile_path: person.profile_path,
+              popularity: person.popularity,
+              known_for_department: person.known_for_department,
+            })),
+          );
           setTopRatedMovies(topRatedMovies.results);
           setUpcomingMovies(upcomingMovies.results);
           setTopRatedTvShows(topRatedTv.results);
