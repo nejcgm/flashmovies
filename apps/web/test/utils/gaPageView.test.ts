@@ -6,6 +6,7 @@ import {
   FAQ_PAGE_TITLE,
   HOME_PAGE_TITLE,
   NOT_FOUND_PAGE_TITLE,
+  SHELL_PAGE_TITLE,
   TERMS_PAGE_TITLE,
   createPageViewModel,
   clearActivityThrottleForTests,
@@ -361,6 +362,49 @@ describe("createPageViewModel", () => {
     );
     assert.equal(model.isPending(), false);
   });
+
+  it("uses the route fallback while the document still has the shell title", () => {
+    const model = createPageViewModel(ORIGIN);
+    const home = model.onRoute("/", "", SHELL_PAGE_TITLE);
+    assert.equal(home.length, 1);
+    assert.equal(home[0].page_title, HOME_PAGE_TITLE);
+    const faq = model.onRoute("/frequently-asked-questions", "", SHELL_PAGE_TITLE);
+    assert.equal(faq.length, 1);
+    assert.equal(faq[0].page_title, FAQ_PAGE_TITLE);
+    const plans = createPageViewModel(ORIGIN).onRoute("/payments/plans", "", SHELL_PAGE_TITLE);
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].page_title, "Plans — Flash Movies");
+  });
+
+  it("ignores the shell title on a detail route and still sends that string from a signal", () => {
+    const model = createPageViewModel(ORIGIN);
+    assert.deepEqual(
+      model.onRoute("/movie-info", "?type=movie&id=1", SHELL_PAGE_TITLE),
+      [],
+    );
+    assert.equal(model.isPending(), true);
+    assert.equal(model.onTitle(SHELL_PAGE_TITLE), null);
+    assert.equal(model.onTitle(HOME_PAGE_TITLE), null);
+    const hit = model.onTitle(SHELL_PAGE_TITLE, "signal");
+    assert.equal(hit?.page_title, SHELL_PAGE_TITLE);
+    assert.equal(hit?.page_location, "https://flashmovies.xyz/movie-info?type=movie&id=1");
+    assert.equal(model.isPending(), false);
+    assert.equal(model.flush(), null);
+    assert.equal(model.onTitle(SHELL_PAGE_TITLE, "signal"), null);
+  });
+
+  it("sends a later detail title after the shell title", () => {
+    const model = createPageViewModel(ORIGIN);
+    assert.deepEqual(
+      model.onRoute("/full-movie", "?type=tv&id=1", SHELL_PAGE_TITLE),
+      [],
+    );
+    assert.equal(model.onTitle(SHELL_PAGE_TITLE), null);
+    const hit = model.onTitle("Watch — Flash Movies");
+    assert.equal(hit?.page_title, "Watch — Flash Movies");
+    assert.equal(hit?.page_location, "https://flashmovies.xyz/full-movie?type=tv&id=1");
+    assert.equal(model.flush(), null);
+  });
 });
 
 describe("history page views", () => {
@@ -487,6 +531,85 @@ describe("dispatchPageView", () => {
       later.filter((command) => command[1] === "user_properties").length,
       1,
     );
+  });
+
+  it("treats the shell title as unset for config and the tab", () => {
+    const queued: unknown[] = [];
+    const target = globalThis as typeof globalThis & {
+      window: Window;
+      document: Document;
+    };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/payments/plans", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    target.document = {
+      title: SHELL_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+
+    dispatchPageView(
+      {
+        page_title: "Plans — Flash Movies",
+        page_location: "https://flashmovies.xyz/payments/plans",
+      },
+      "G-TEST",
+    );
+
+    const commands = queued.filter(gtagWillRunCommand) as unknown[][];
+    const config = commands.find((command) => command[0] === "config");
+    assert.ok(config);
+    assert.equal(
+      (config[2] as { page_title?: string }).page_title,
+      "Plans — Flash Movies",
+    );
+    assert.equal(target.document.title, "Plans — Flash Movies");
+  });
+
+  it("keeps a title a page has already set", () => {
+    const queued: unknown[] = [];
+    const target = globalThis as typeof globalThis & {
+      window: Window;
+      document: Document;
+    };
+    target.window = {
+      dataLayer: queued,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
+      addEventListener() {},
+    } as unknown as Window;
+    target.document = {
+      title: HOME_PAGE_TITLE,
+      referrer: "",
+      createElement() {
+        return { addEventListener() {} };
+      },
+      head: { appendChild() {} },
+      addEventListener() {},
+    } as unknown as Document;
+    resetGaRuntimeForTests();
+
+    dispatchPageView(
+      {
+        page_title: "Plans — Flash Movies",
+        page_location: "https://flashmovies.xyz/payments/plans",
+      },
+      "G-TEST",
+    );
+
+    const commands = queued.filter(gtagWillRunCommand) as unknown[][];
+    const config = commands.find((command) => command[0] === "config");
+    assert.ok(config);
+    assert.equal((config[2] as { page_title?: string }).page_title, HOME_PAGE_TITLE);
+    assert.equal(target.document.title, HOME_PAGE_TITLE);
   });
 
   it("does not load or send GA for headless clients", () => {
