@@ -25,6 +25,15 @@ export const NOT_FOUND_PAGE_TITLE = "404 - Page Not Found | Flash Movies";
 export const FAQ_PAGE_TITLE = "Frequently Asked Questions — Flash Movies";
 export const TERMS_PAGE_TITLE = "Terms and Conditions — Flash Movies";
 
+/** `<title>` text in apps/web/index.html before a route replaces it. */
+export const SHELL_PAGE_TITLE = "Flash Movies";
+
+/** Blank and the pristine shell title both mean the page has not set a title yet. */
+function titleIfSet(title: string): string {
+  const trimmed = title.trim();
+  return trimmed === SHELL_PAGE_TITLE ? "" : trimmed;
+}
+
 const ASYNC_TITLE_PATHS = new Set(["/movie-info", "/full-movie"]);
 
 /**
@@ -304,7 +313,7 @@ export function createPageViewModel(origin: string) {
         key,
         pathname,
         search,
-        startedTitle: documentTitle.trim(),
+        startedTitle: titleIfSet(documentTitle),
       };
       return commands;
     },
@@ -314,7 +323,10 @@ export function createPageViewModel(origin: string) {
       source: "document" | "signal" = "document",
     ): GaPageView | null {
       if (!pending) return null;
-      const title = documentTitle.trim();
+      const trimmed = documentTitle.trim();
+      // A document observation of the shell title is the initial `<title>`, same as blank.
+      // A signal may use that same string as the page's real title.
+      const title = source === "signal" ? trimmed : titleIfSet(trimmed);
       if (!title) return null;
       // A document mutation can still be the previous route's title. An
       // explicit signal from the detail page is the title for this location.
@@ -742,9 +754,9 @@ function gaConfigParams(): Record<string, unknown> {
   const origin = window.location.origin || "";
   if (origin) {
     params.page_location = toPageLocation(origin, pathname, search);
-    const title =
-      (typeof document !== "undefined" ? document.title.trim() : "") ||
-      fallbackPageTitle(pathname, search);
+    const observed =
+      typeof document !== "undefined" ? titleIfSet(document.title) : "";
+    const title = observed || fallbackPageTitle(pathname, search);
     params.page_title = title;
   }
   const referrer =
@@ -775,7 +787,7 @@ export function dispatchPageView(
   // Enhanced measurement (scroll, for example) reads document.title. The
   // manual page_view already carries page_title, but those automatic hits
   // do not. Fill a blank title before gtag.js loads.
-  if (typeof document !== "undefined" && !document.title.trim()) {
+  if (typeof document !== "undefined" && !titleIfSet(document.title)) {
     document.title = command.page_title;
   }
   queueGtag("event", "page_view", params);
