@@ -4,6 +4,7 @@ import {
   dispatchPageView,
   gtagWillRunCommand,
   isGaDocumentHidden,
+  isGaPageExiting,
   noteGaHit,
   reportWebVital,
   resetGaRuntimeForTests,
@@ -19,9 +20,11 @@ const PAGE = {
 function installBrowser(visibility: { state: string }): {
   queued: unknown[];
   documentListeners: Map<string, Array<() => void>>;
+  windowListeners: Map<string, Array<() => void>>;
 } {
   const queued: unknown[] = [];
   const documentListeners = new Map<string, Array<() => void>>();
+  const windowListeners = new Map<string, Array<() => void>>();
   const target = globalThis as typeof globalThis & {
     window: Window;
     document: Document;
@@ -34,7 +37,11 @@ function installBrowser(visibility: { state: string }): {
       search: "?type=movie&id=550",
     },
     navigator: { webdriver: false, userAgent: "Mozilla/5.0 Chrome/120.0.0.0" },
-    addEventListener() {},
+    addEventListener(type: string, fn: () => void) {
+      const list = windowListeners.get(type) || [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
   } as unknown as Window;
   const documentMock = {
     title: PAGE.page_title,
@@ -57,7 +64,7 @@ function installBrowser(visibility: { state: string }): {
   target.document = documentMock as unknown as Document;
   resetGaRuntimeForTests();
   dispatchPageView(PAGE, "G-TEST");
-  return { queued, documentListeners };
+  return { queued, documentListeners, windowListeners };
 }
 
 function commands(queued: unknown[]): unknown[][] {
@@ -130,6 +137,47 @@ describe("hidden-tab session expiry", () => {
       (pageViews(queued)[1][2] as { landing_path?: string }).landing_path,
       "/full-movie",
     );
+  });
+
+  it("does not renew or send CLS when pagehide fires before the tab is hidden", () => {
+    const visibility = { state: "visible" };
+    const { queued, windowListeners } = installBrowser(visibility);
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    assert.equal(isGaDocumentHidden(), false);
+
+    windowListeners.get("pagehide")?.[0]?.();
+    assert.equal(isGaPageExiting(), true);
+    assert.equal(shouldSkipHiddenExpiredGaSession(), true);
+
+    reportWebVital({ name: "CLS", delta: 0.08, id: "v3-cls-pagehide" });
+
+    const events = commands(queued).map((command) => command[1]);
+    assert.deepEqual(events, ["page_view"]);
+    assert.equal(pageViews(queued).length, 1);
+  });
+
+  it("still sends CLS on pagehide while the session is active", () => {
+    const visibility = { state: "visible" };
+    const { queued, windowListeners } = installBrowser(visibility);
+    windowListeners.get("pagehide")?.[0]?.();
+    assert.equal(shouldSkipHiddenExpiredGaSession(), false);
+
+    reportWebVital({ name: "CLS", delta: 0.02, id: "v3-cls-pagehide-live" });
+
+    assert.equal(commands(queued).at(-1)?.[1], "CLS");
+    assert.equal(pageViews(queued).length, 1);
+  });
+
+  it("allows renewal again after pageshow following pagehide", () => {
+    const visibility = { state: "visible" };
+    const { queued, windowListeners } = installBrowser(visibility);
+    windowListeners.get("pagehide")?.[0]?.();
+    windowListeners.get("pageshow")?.[0]?.();
+    assert.equal(isGaPageExiting(), false);
+
+    noteGaHit(Date.now() - 31 * 60 * 1000);
+    reportWebVital({ name: "LCP", delta: 1200, id: "v3-lcp-restore" });
+    assert.equal(pageViews(queued).length, 2);
   });
 
   it("renews when a hidden tab becomes visible after the idle gap", () => {

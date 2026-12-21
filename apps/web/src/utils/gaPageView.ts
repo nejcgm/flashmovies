@@ -397,6 +397,8 @@ let landingPending = true;
 let lastGaHitAt = 0;
 let lastActivityCheckAt = 0;
 let renewingSession = false;
+/** Set on `pagehide` / hidden tabs so unload CLS cannot start a new session. */
+let gaPageExiting = false;
 let configuredMeasurementId = GA_MEASUREMENT_ID;
 /**
  * Custom events sent before this document's first page_view. Detail routes
@@ -427,6 +429,7 @@ export function resetGaRuntimeForTests(): void {
   lastGaHitAt = 0;
   lastActivityCheckAt = 0;
   renewingSession = false;
+  gaPageExiting = false;
   configuredMeasurementId = GA_MEASUREMENT_ID;
   preLandingEvents = [];
   activePage = null;
@@ -562,15 +565,24 @@ export function isGaDocumentHidden(): boolean {
 }
 
 /**
- * True when a late event on a hidden tab would otherwise renew an expired
- * session. Active-tab navigation and events still renew as usual.
+ * True while the tab is hidden or the document is unloading. `web-vitals@3`
+ * reports final CLS on `pagehide`, which can run while `visibilityState` is
+ * still `visible`.
+ */
+export function isGaPageExiting(): boolean {
+  return gaPageExiting || isGaDocumentHidden();
+}
+
+/**
+ * True when a late event on a hidden or unloading tab would otherwise renew
+ * an expired session. Active-tab navigation and events still renew as usual.
  */
 export function shouldSkipHiddenExpiredGaSession(now: number = Date.now()): boolean {
-  return isGaDocumentHidden() && shouldRenewGaSession(now, lastGaHitAt);
+  return isGaPageExiting() && shouldRenewGaSession(now, lastGaHitAt);
 }
 
 function maybeRenewSession(measurementId: string): void {
-  if (isGaDocumentHidden()) return;
+  if (isGaPageExiting()) return;
   if (!shouldRenewGaSession(Date.now(), lastGaHitAt)) return;
   const page = getActivePage();
   if (!page?.page_title.trim() || !page.page_location) return;
@@ -585,14 +597,14 @@ function maybeRenewSession(measurementId: string): void {
  * A GA event keeps the session alive. If the idle gap already passed, send
  * the landing page_view before that event starts a session with no page.
  * Hidden/unloading tabs skip that renewal: web-vitals `onCLS` fires on
- * `visibilitychange: hidden`, and a page_view queued then is not a beacon
- * and would open an Unassigned session with no `session_start`.
+ * `visibilitychange: hidden` and on `pagehide`, and a page_view queued then
+ * is not a beacon and would open an Unassigned session with no `session_start`.
  */
 function recordGaEvent(): void {
   if (renewingSession) return;
   const now = Date.now();
   if (shouldRenewGaSession(now, lastGaHitAt)) {
-    if (isGaDocumentHidden()) return;
+    if (isGaPageExiting()) return;
     renewingSession = true;
     try {
       maybeRenewSession(configuredMeasurementId);
@@ -627,11 +639,26 @@ function onUserActivity(measurementId: string): void {
 function bindPageHide(measurementId: string): void {
   if (pageHideBound) return;
   pageHideBound = true;
-  window.addEventListener("pagehide", () => {
-    if (shouldFlushForPageExit("pagehide")) flushPendingPageView(measurementId);
-  });
+  // Capture so this runs before web-vitals' own pagehide CLS report.
+  window.addEventListener(
+    "pagehide",
+    () => {
+      gaPageExiting = true;
+      if (shouldFlushForPageExit("pagehide")) flushPendingPageView(measurementId);
+    },
+    true,
+  );
+  window.addEventListener(
+    "pageshow",
+    () => {
+      gaPageExiting = false;
+    },
+    true,
+  );
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") gaPageExiting = true;
+      if (document.visibilityState === "visible") gaPageExiting = false;
       if (shouldFlushForPageExit("visibilitychange", document.visibilityState)) {
         flushPendingPageView(measurementId);
       }
