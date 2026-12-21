@@ -30,6 +30,12 @@ export type PaywallLocation =
   | "home_promo"
   | "user_menu";
 
+/**
+ * Why a paywall was shown. Upsell reasons stay on `ProUpsellReason`.
+ * Inline paywalls use their location, or `watchlist` for the watchlist gate.
+ */
+export type PaywallReason = ProUpsellReason | PaywallLocation;
+
 /** What a plan CTA does. */
 export type PlanCtaType = "get_pro" | "sign_in" | "compare_plans" | "view_plans";
 

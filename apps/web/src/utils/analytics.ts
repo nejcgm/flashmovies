@@ -3,9 +3,9 @@ import type {
   CheckoutSource,
   FunnelEventContext,
   PaywallLocation,
+  PaywallReason,
   PlanCtaType,
   PlansAuthIntent,
-  ProUpsellReason,
 } from "../interfaces/analytics/index.ts";
 
 export const PRO_LIFETIME_ITEM = {
@@ -277,8 +277,42 @@ export function shouldSkipFunnelEvent(context?: FunnelEventContext): boolean {
 
 export interface PaywallShownInput {
   location: PaywallLocation;
-  reason?: ProUpsellReason;
+  reason?: PaywallReason;
   plan?: string;
+}
+
+const PAYWALL_REASONS: ReadonlySet<string> = new Set([
+  "premium_server",
+  "ad_redirect",
+  "watchlist",
+  "trending_today",
+  "plans_page",
+  "upsell_modal",
+  "watchlist_paywall",
+  "review_card",
+  "pro_banner",
+  "promo_strip",
+  "header_go_pro",
+  "home_promo",
+  "user_menu",
+]);
+
+export function isPaywallReason(
+  value: string | null | undefined,
+): value is PaywallReason {
+  return Boolean(value && PAYWALL_REASONS.has(value));
+}
+
+/**
+ * Incoming upsell reason from `/payments/plans` query, if present.
+ * Unknown or missing values fall back to `plans_page`.
+ */
+export function plansPaywallReasonFromSearch(
+  search: string | null | undefined,
+): PaywallReason {
+  const params = new URLSearchParams((search ?? "").replace(/^\?/, ""));
+  const raw = params.get("reason") ?? params.get("paywall_reason");
+  return isPaywallReason(raw) ? raw : "plans_page";
 }
 
 /** GA4 `paywall_shown`: a paywall or upsell became visible. */
@@ -292,8 +326,8 @@ export function trackPaywallShown(
     page: paywallPageFromPath(currentContext(context).pathname),
     location: input.location,
     plan: input.plan ?? PRO_PLAN_CODE,
+    paywall_reason: input.reason || input.location,
   };
-  if (input.reason) params.paywall_reason = input.reason;
   return gtag("event", "paywall_shown", params);
 }
 

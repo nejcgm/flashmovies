@@ -45,7 +45,9 @@ export function WatchlistPage() {
   }, [userLoading, isLoggedIn, openProUpsell]);
 
   useEffect(() => {
-    if (!userLoading && !isPro) trackPaywallShown({ location: "watchlist_paywall" });
+    if (!userLoading && !isPro) {
+      trackPaywallShown({ location: "watchlist_paywall", reason: "watchlist" });
+    }
   }, [userLoading, isPro]);
 
   useEffect(() => {

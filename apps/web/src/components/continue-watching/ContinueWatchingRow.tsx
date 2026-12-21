@@ -15,6 +15,7 @@ import {
   trackContinueWatchingClick,
   trackContinueWatchingShown,
 } from "../../utils/pwaAnalytics.ts";
+import { fullMoviePath } from "../../utils/titleUrl.ts";
 
 export function ContinueWatchingRow({
   shownRef,
@@ -78,7 +79,7 @@ export function ContinueWatchingRow({
 
   const openItem = (item: ContinueWatchingEntry, position: number) => {
     trackContinueWatchingClick({ id: item.id, type: item.type, position });
-    navigate(`/full-movie?id=${encodeURIComponent(item.id)}&type=${item.type}`);
+    navigate(fullMoviePath(item.type, item.id));
   };
 
   return (
