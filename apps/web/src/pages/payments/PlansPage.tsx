@@ -11,6 +11,7 @@ import {
 import {
   hasRecordedPurchase,
   markPurchaseRecorded,
+  plansPaywallReasonFromSearch,
   trackBeginCheckout,
   trackCheckoutError,
   trackCheckoutRetry,
@@ -72,6 +73,10 @@ export function PlansPage() {
   const settledReturn = useRef<string | null>(null);
   const autoCheckoutStarted = useRef(false);
   const paywallShown = useRef(false);
+  // Capture before checkout-return / autoCheckout effects clear the query.
+  const incomingPaywallReason = useRef(
+    plansPaywallReasonFromSearch(searchParams.toString()),
+  );
 
   const runCheckout = (source: CheckoutSource, kind: PlansCheckoutKind) =>
     runPlansCheckout(checkoutSession, {
@@ -169,7 +174,10 @@ export function PlansPage() {
   useEffect(() => {
     if (loading || isPro || paywallShown.current) return;
     paywallShown.current = true;
-    trackPaywallShown({ location: "plans_page" });
+    trackPaywallShown({
+      location: "plans_page",
+      reason: incomingPaywallReason.current,
+    });
   }, [loading, isPro]);
 
   const lifetimeFeatures = [

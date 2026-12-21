@@ -56,13 +56,13 @@ describe("paywall_shown", () => {
     ]);
   });
 
-  it("omits paywall_reason for inline paywalls", () => {
+  it("defaults paywall_reason to location for inline paywalls", () => {
     const calls = withGtag("/payments/plans");
     trackPaywallShown({ location: "plans_page" });
     const params = calls[0][2] as Record<string, unknown>;
     assert.equal(params.page, "plans");
     assert.equal(params.location, "plans_page");
-    assert.equal("paywall_reason" in params, false);
+    assert.equal(params.paywall_reason, "plans_page");
   });
 });
 
