@@ -11,6 +11,7 @@ interface ProviderComponentProps {
     isEpisodeSlugPartOfSlug: boolean,
     params?: string,
     episodeSlugStyle?: EpisodeSlugStyle,
+    newTabWatch?: boolean,
   ) => void;
   title?: string;
   movieId: string;
@@ -40,6 +41,7 @@ export function ProviderComponent({
     params: provider.params,
     isPremium: provider.isPremium || false,
     underMaintenance: provider.underMaintenance || false,
+    newTabWatch: provider.newTabWatch || false,
   }));
 
   const getDefaultProvider = () => {
@@ -59,10 +61,11 @@ export function ProviderComponent({
     defaultProvider.episodeSlugStyle,
   );
   const [params, setParams] = useState(defaultProvider.params);
+  const [newTabWatch, setNewTabWatch] = useState(defaultProvider.newTabWatch);
 
   useEffect(() => {
-    newProvider(providerUrl, isEpisodeSlugPartOfSlug, params, episodeSlugStyle);
-  }, [providerUrl, isEpisodeSlugPartOfSlug, episodeSlugStyle, params, newProvider]);
+    newProvider(providerUrl, isEpisodeSlugPartOfSlug, params, episodeSlugStyle, newTabWatch);
+  }, [providerUrl, isEpisodeSlugPartOfSlug, episodeSlugStyle, params, newTabWatch, newProvider]);
 
   useEffect(() => {
     const newDefault = isPro
@@ -73,6 +76,7 @@ export function ProviderComponent({
     setIsEpisodeSlugPartOfSlug(newDefault.isEpisodeSlugPartOfSlug);
     setEpisodeSlugStyle(newDefault.episodeSlugStyle);
     setParams(newDefault.params);
+    setNewTabWatch(newDefault.newTabWatch);
   }, [isPro, movieId, type]);
 
   const handleProviderSelection = (
@@ -82,6 +86,7 @@ export function ProviderComponent({
     isPremium: boolean,
     params?: string,
     episodeSlugStyle?: EpisodeSlugStyle,
+    openInNewTab?: boolean,
   ) => {
     if (isPremium && !isPro) {
       openProUpsell('premium_server');
@@ -97,6 +102,7 @@ export function ProviderComponent({
     setIsEpisodeSlugPartOfSlug(isEpisodeSlugPartOfSlug);
     setEpisodeSlugStyle(episodeSlugStyle);
     setParams(params);
+    setNewTabWatch(Boolean(openInNewTab));
   };
 
   const getCurrentProviderDescription = () => {
@@ -130,6 +136,7 @@ export function ProviderComponent({
                   provider.isPremium,
                   provider.params,
                   provider.episodeSlugStyle,
+                  provider.newTabWatch,
                 );
               }}
               className={

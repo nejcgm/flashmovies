@@ -3,7 +3,7 @@ import { Meta } from "../../SEO";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { fetchSpecific, tmdbFailureKind } from "../../client/tmdb.js";
 import { BackButton, DetailRetry, Spinner } from "../../components";
-import { EpisodeSelector, ProviderComponent } from "./components";
+import { EpisodeSelector, NewTabWatchOverlay, ProviderComponent } from "./components";
 import { Episode } from "../../interfaces/media/index.ts";
 import type { TmdbMediaDetails } from "../../interfaces/tmdb/index.ts";
 import { ProPlansPromoStrip } from "../../components/common";
@@ -37,6 +37,7 @@ export function WatchMoviePage() {
   const [info, setInfo] = useState<TmdbMediaDetails>();
   const [searchParams] = useSearchParams();
   const [currentProviderUrl, setCurrentProviderUrl] = useState("");
+  const [newTabWatch, setNewTabWatch] = useState(false);
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | null>(null);
   const [status, setStatus] = useState<DetailStatus>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -48,6 +49,7 @@ export function WatchMoviePage() {
     setPlaybackKey(titleKey);
     const reset = resetWatchPlayback(isWatchableTitle(movieId, type));
     setCurrentProviderUrl(reset.currentProviderUrl);
+    setNewTabWatch(false);
     setSelectedEpisode(reset.selectedEpisode);
     setInfo(reset.info);
     setStatus(reset.status);
@@ -56,6 +58,7 @@ export function WatchMoviePage() {
   useEffect(() => {
     const reset = resetWatchPlayback(isWatchableTitle(movieId, type));
     setCurrentProviderUrl(reset.currentProviderUrl);
+    setNewTabWatch(false);
     setSelectedEpisode(reset.selectedEpisode);
     setInfo(reset.info);
 
@@ -145,11 +148,13 @@ export function WatchMoviePage() {
       isEpisodeSlugPartOfSlug: boolean,
       params?: string,
       episodeSlugStyle?: "path" | "hyphen",
+      openInNewTab?: boolean,
     ) => {
       const { season, episode } = seasonEpisodeForProvider(selectedEpisode);
       setCurrentProviderUrl(
         buildFullUrl(url, isEpisodeSlugPartOfSlug, season, episode, params, episodeSlugStyle),
       );
+      setNewTabWatch(Boolean(openInNewTab));
     },
     [buildFullUrl, selectedEpisode],
   );
@@ -250,14 +255,25 @@ export function WatchMoviePage() {
           <div className="mx-auto w-full max-w-[1200px] space-y-4 sm:space-y-5">
             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black shadow-lg shadow-black/40 xl:aspect-[2/1]">
               {currentProviderUrl ? (
-                <iframe
-                  className="absolute inset-0 h-full w-full border-0"
-                  src={currentProviderUrl}
-                  title={`Watch ${displayName || "video"}`}
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-                  allowFullScreen
-                />
+                newTabWatch ? (
+                  <NewTabWatchOverlay
+                    href={currentProviderUrl}
+                    posterUrl={
+                      info.poster_path
+                        ? `https://image.tmdb.org/t/p/w780${info.poster_path}`
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <iframe
+                    className="absolute inset-0 h-full w-full border-0"
+                    src={currentProviderUrl}
+                    title={`Watch ${displayName || "video"}`}
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                    allowFullScreen
+                  />
+                )
               ) : null}
             </div>
 

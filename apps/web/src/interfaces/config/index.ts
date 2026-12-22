@@ -20,4 +20,5 @@ export interface StreamingProvider {
   params?: string;
   isPremium?: boolean;
   underMaintenance?: boolean;
+  newTabWatch?: boolean;
 }
