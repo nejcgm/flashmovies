@@ -8,6 +8,7 @@ import { UserProvider } from './context/UserContext';
 import { WatchlistProvider } from './context/WatchlistContext';
 import { ProUpsellProvider } from './context/ProUpsellContext';
 import { HelmetProvider } from 'react-helmet-async';
+import { Snowfall } from 'react-snowfall';
 import { AdsterraRedirect } from "./components";
 import { normalizeInitialBrowserPath } from './utils/urlPath.ts';
 import { captureBeforeInstallPrompt } from './utils/pwaInstall.ts';
@@ -25,6 +26,13 @@ function Root() {
     <WatchlistProvider>
     <AdTrackerProvider>
     <ProUpsellProvider>
+      <Snowfall
+        snowflakeCount={100}
+        speed={[0.9, 1.7]}
+        radius={[0.85, 1.25]}
+        opacity={[0.13, 0.3]}
+        wind={[-0.1, 0.4]}
+      />
       <AdsterraRedirect enabled={adsterraConfig.enabled} />
       <App />
     </ProUpsellProvider>
